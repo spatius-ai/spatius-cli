@@ -170,6 +170,60 @@ describe('account subscription', () => {
   );
 });
 
+describe('public avatar App reads', () => {
+  it.each([
+    null,
+    {},
+    { publicAvatars: {}, pagination: { nextPageToken: '' } },
+    { publicAvatars: [null], pagination: { nextPageToken: '' } },
+    { publicAvatars: [], pagination: { nextPageToken: 4 } },
+  ])(
+    'rejects malformed pages instead of returning an empty catalogue: %j',
+    async (response) => {
+      const client = new Workflows({
+        auth,
+        consoleOrigin,
+        mediaOrigin,
+        appCredentials: { appId: 'app_environment', apiKey: 'synthetic-key' },
+        fetch: async () => json(response),
+      });
+      await expect(client.listPublicAvatars()).rejects.toMatchObject({
+        code: 'INVALID_RESPONSE',
+      });
+    },
+  );
+
+  it('keeps network retries on the selected App without leaking fetch errors', async () => {
+    const send = vi.fn<typeof fetch>(async () => {
+      throw new Error('synthetic-environment-key');
+    });
+    const client = new Workflows({
+      auth,
+      consoleOrigin,
+      mediaOrigin,
+      appCredentials: {
+        appId: 'app_environment',
+        apiKey: 'synthetic-environment-key',
+      },
+      fetch: send,
+    });
+    await expect(client.listPublicAvatars()).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+      message: 'The service request did not complete.',
+    });
+    expect(send).toHaveBeenCalledTimes(4);
+    for (const [url, request] of send.mock.calls) {
+      expect(String(url)).toBe(
+        `${consoleOrigin}/v1/open/public-avatars?pagination.pageSize=20`,
+      );
+      expect(new Headers(request?.headers).get('x-api-key')).toBe(
+        'synthetic-environment-key',
+      );
+      expect(new Headers(request?.headers).has('authorization')).toBe(false);
+    }
+  }, 15_000);
+});
+
 describe('creation recovery', () => {
   it('preserves the HTTP request ID when adding creation recovery metadata', async () => {
     const send = vi.fn<typeof fetch>(

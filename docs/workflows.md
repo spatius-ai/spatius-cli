@@ -37,7 +37,8 @@ The installer never automatically retries app/key creation with
 Run `spatius auth login`, approve in a browser on the same machine, then run
 `spatius setup`. Login is required for credential setup and temporary uploads;
 Open API enablement still requires administrator approval. The CLI does not
-grant access or alter creation allowances. API-key-only CLI use is not supported.
+grant access or alter creation allowances. Subscription and public-avatar queries
+also support the App-only environment authentication described below.
 
 The Studio API and browser approval page have separate origins. Environment
 settings are optional for production; configure both origins explicitly when
@@ -47,12 +48,52 @@ using a development or staging Studio deployment.
 | ------------------------ | ------------------------------- | ------------------------------------------------------------------------- |
 | `SPATIUS_STUDIO_URL`     | `https://api.studio.spatius.ai` | Login/token, identity, app/key management, and public/custom avatar lists |
 | `SPATIUS_STUDIO_WEB_URL` | `https://app.spatius.ai`        | Expected browser approval origin                                          |
-| `SPATIUS_CONSOLE_URL`    | `https://console.spatius.ai`    | Avatar/Video Open APIs and frontend-style session-token issuance          |
+| `SPATIUS_CONSOLE_URL`    | `https://console.spatius.ai`    | Console Open APIs and frontend-style session-token issuance               |
 | `SPATIUS_MEDIA_URL`      | `https://cli-media.spatius.ai`  | Temporary uploads and input links                                         |
 
 The web origin must match the Studio backend's configured frontend URL.
 Credential-bearing API requests reject redirects; the browser URL must match
 the configured web origin and the exact authorization request path.
+
+### App authentication for read queries
+
+Inject `SPATIUS_APP_ID` and `SPATIUS_API_KEY` together through your CI secret
+manager or private shell environment. Do not put the key in command arguments,
+repository configuration, shell history, or diagnostics. With both variables set:
+
+```sh
+spatius subscription get
+spatius avatars list --type public --page-size 20
+```
+
+These commands directly send `X-App-ID` and `X-API-Key` to
+`SPATIUS_CONSOLE_URL`, without a Studio profile, login, setup, or Bearer header.
+The complete non-empty pair takes precedence over saved setup credentials;
+partial, empty, whitespace, or malformed credentials fail before any request.
+There is no credential-override flag for these queries; conflicting or unsupported
+flags are rejected. Invalid or mismatched pairs fail at the server without
+switching to a saved key, Studio identity, or the old public-list endpoint.
+Environment credentials are never saved or included in CLI results.
+
+With neither variable set, subscription queries retain the existing Studio
+login/setup credential flow and public lists retain the Studio endpoint.
+Custom lists always use Studio login, even when App variables are present.
+The variables do not authenticate custom lists, creation, uploads, app/key
+management, or video workflows. No new interactive Bearer mode is enabled.
+
+The Console deployment must provide `GET /v1/open/subscription` and
+`GET /v1/open/public-avatars`. The public endpoint is new; confirm availability
+in the target region before releasing or using this CLI integration. A 404 is
+an endpoint/environment failure, not an empty catalogue or a Free subscription.
+On 401, check the pair belongs to the same active App in that environment;
+login/setup cannot repair an App-mode request. Transient reads retry with bounded
+backoff and never change identity.
+
+Public results keep `type`, `avatars`, and `pagination.nextPageToken`; the
+default model is `prism`, and `totalCount` is not exposed. Pass `--page-token`
+unchanged, keeping the page size and authentication mode. Studio and Open API
+tokens are not interchangeable: start from the first page after switching modes.
+Public lists reject `--status`; App-mode page sizes remain integers from 1 to 100.
 
 Except for the interactive `install` command, commands return `{ "schemaVersion": 1, "ok": true, "data": ... }` on stdout.
 Errors use `ok: false` and `error.code/message/retryable/recovery` on stderr.
@@ -68,8 +109,9 @@ Progress is also written to stderr. Help and version are plain text.
 
 ## Studio management and avatar discovery
 
-App/key management and avatar listing use Studio login only; they need neither app setup nor Open API
-enablement. They match the Studio frontend's `/v1/apps`, app `/api-keys`,
+App/key management and custom avatar listing use Studio login only; they need neither app setup nor Open API
+enablement. Without App environment credentials, public listing also uses Studio.
+These match the Studio frontend's `/v1/apps`, app `/api-keys`,
 `/v2/console/public-avatars`, and `/v2/console/custom-avatars` routes.
 
 ```sh

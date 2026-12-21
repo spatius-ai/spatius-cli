@@ -28,6 +28,7 @@ export interface WorkflowOptions {
   auth: AuthAccess;
   consoleOrigin: string;
   mediaOrigin: string;
+  appCredentials?: { appId?: string; apiKey?: string };
   fetch?: typeof fetch;
   signal?: AbortSignal;
   onProgress?: (event: unknown) => void;
@@ -844,11 +845,12 @@ export class Workflows {
           try {
             const result = await this.consoleRequest<CreatedJob>(
               kind === 'video' ? '/videos' : '/avatars',
-              'POST',
-              journal.body,
-              false,
-              this.options.signal,
-              { appId: journal.appId, userId: journal.userId },
+              {
+                method: 'POST',
+                body: journal.body,
+                retry: false,
+                owner: { appId: journal.appId, userId: journal.userId },
+              },
             );
             if (!result.jobId || !UUID_PATTERN.test(result.jobId))
               throw new CliError(
@@ -914,13 +916,44 @@ export class Workflows {
   }
   private async consoleRequest<T>(
     path: string,
-    method = 'GET',
-    body?: unknown,
-    retry = true,
-    signal = this.options.signal,
-    owner?: { appId: string; userId: string },
+    {
+      method = 'GET',
+      body,
+      retry = true,
+      signal = this.options.signal,
+      owner,
+      appRead = false,
+    }: {
+      method?: string;
+      body?: unknown;
+      retry?: boolean;
+      signal?: AbortSignal;
+      owner?: { appId: string; userId: string };
+      appRead?: boolean;
+    } = {},
   ): Promise<T> {
-    const credentials = await this.options.auth.credentials();
+    const environment = appRead && this.usesAppEnvironment;
+    let credentials;
+    if (environment) {
+      const { appId, apiKey } = this.options.appCredentials!;
+      if (
+        !appId ||
+        !apiKey ||
+        !/^[a-zA-Z0-9_-]+$/.test(appId) ||
+        !/^[\x21-\x7e]+$/.test(apiKey)
+      )
+        throw new CliError(
+          'INVALID_CONFIG',
+          'SPATIUS_APP_ID and SPATIUS_API_KEY must both contain valid non-empty App credentials.',
+          {
+            recovery:
+              'Set both variables from the same App in a private environment, or unset both to use Studio login/setup. Values are never saved.',
+          },
+        );
+      credentials = { appId, apiKey };
+    } else {
+      credentials = await this.options.auth.credentials();
+    }
     if (owner) {
       const identity = await this.options.auth.identity();
       if (
@@ -947,10 +980,56 @@ export class Workflows {
         fetch: this.options.fetch,
         retry: method === 'GET' && retry,
       },
-    );
+    ).catch((error: unknown) => {
+      if (environment && error instanceof CliError)
+        throw new CliError(error.code, error.message, {
+          ...error.options,
+          recovery:
+            error.options.status === 401
+              ? 'Verify SPATIUS_APP_ID and SPATIUS_API_KEY belong to the same active App in the configured Console environment. No other identity was attempted.'
+              : 'Check the configured Console endpoint, App access, and service availability. Retry reads only with bounded backoff; do not login or run setup to recover this App request.',
+        });
+      throw error;
+    });
+  }
+  get usesAppEnvironment() {
+    return this.options.appCredentials !== undefined;
   }
   getSubscription() {
-    return this.consoleRequest<unknown>('/subscription');
+    return this.consoleRequest<unknown>('/subscription', { appRead: true });
+  }
+  async listPublicAvatars(options: ListOptions = {}) {
+    if (options.statuses !== undefined)
+      throw new CliError(
+        'INVALID_ARGUMENT',
+        '--status is only supported for custom avatars.',
+        { exitCode: 2 },
+      );
+    const response = await this.consoleRequest<{
+      publicAvatars?: unknown;
+      pagination?: { nextPageToken?: unknown };
+    }>(
+      `/public-avatars${this.query({ ...options, pageSize: options.pageSize ?? 20 })}`,
+      { appRead: true },
+    );
+    if (
+      !response ||
+      !Array.isArray(response.publicAvatars) ||
+      response.publicAvatars.some(
+        (item: unknown) =>
+          !item || typeof item !== 'object' || Array.isArray(item),
+      ) ||
+      typeof response.pagination?.nextPageToken !== 'string'
+    )
+      throw new CliError(
+        'INVALID_RESPONSE',
+        'The service returned an invalid public avatar page.',
+      );
+    return {
+      type: 'public',
+      avatars: response.publicAvatars,
+      pagination: { nextPageToken: response.pagination.nextPageToken },
+    };
   }
   getAvatar(id: string) {
     return this.consoleRequest<unknown>(
@@ -1017,13 +1096,9 @@ export class Workflows {
     for (;;) {
       let detail: JobDetail;
       try {
-        detail = await this.consoleRequest<JobDetail>(
-          `/${kind}-jobs/${id}`,
-          'GET',
-          undefined,
-          true,
+        detail = await this.consoleRequest<JobDetail>(`/${kind}-jobs/${id}`, {
           signal,
-        );
+        });
       } catch (error) {
         if (deadlineSignal.aborted && !this.options.signal?.aborted)
           throw this.waitTimeout(kind, id);

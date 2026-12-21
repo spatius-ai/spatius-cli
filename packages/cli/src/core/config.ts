@@ -49,6 +49,14 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
       env.SPATIUS_MEDIA_URL ?? 'https://cli-media.spatius.ai',
       'SPATIUS_MEDIA_URL',
     ),
+    ...(env.SPATIUS_APP_ID !== undefined || env.SPATIUS_API_KEY !== undefined
+      ? {
+          appCredentials: {
+            appId: env.SPATIUS_APP_ID,
+            apiKey: env.SPATIUS_API_KEY,
+          },
+        }
+      : {}),
     ...(configDir ? { configDir } : {}),
   };
 }

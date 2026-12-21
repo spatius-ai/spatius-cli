@@ -22,7 +22,8 @@ For `STUDIO_CREATION_UNCERTAIN` or `STUDIO_CREATION_REJECTED` from `apps create`
 or `apps keys create`, follow [Studio management recovery](studio-management.md).
 These saved operations use their own `--resume`; `setup --retry-uncertain` does
 not reconcile them. A deleted selected app/key requires intentional setup before
-rendering again. Studio management and avatar listing need only Studio login.
+rendering again. Studio management and custom avatar listing need only Studio login.
+Public listing also uses Studio when neither App environment variable is set.
 
 For `SESSION_TOKEN_FAILED` from `apps session-tokens create`, check the Console
 region and selected app key. An uncertain issuance may have succeeded; retain
@@ -30,9 +31,18 @@ the operation ID and `expireAt`, and generate again only intentionally. Session
 tokens are not saved and cannot be recovered or resumed. See
 [session-token guidance](studio-management.md#session-tokens).
 
+For environment App queries (`subscription get`, `avatars list --type public`),
+`INVALID_CONFIG` requires setting valid non-empty `SPATIUS_APP_ID` and
+`SPATIUS_API_KEY` together, or intentionally unsetting both to return to the
+existing Studio flow. Never fill a missing value from saved setup credentials.
+On 401, verify the pair belongs to the same active App and Console environment;
+do not run login/setup or switch identities to retry. Custom lists still need
+Studio login. Keys must stay in private environment injection, not CLI flags.
+
 For `subscription get`, a failed query never establishes a Free, expired, or
-canceled subscription. On 401, verify the selected App and key through setup;
-do not try session-token authentication. On 404, verify endpoint availability
+canceled subscription. Without environment credentials, a 401 requires checking
+the selected App and key through setup; do not try session-token authentication.
+For either App read endpoint, on 404, verify endpoint availability
 and `SPATIUS_CONSOLE_URL` in the intended environment; the API may not yet be
 deployed. On 429 or 5xx, the CLI retries with bounded backoff; if it still fails,
 reduce query frequency or retry later. Subscription and Avatar reads share the

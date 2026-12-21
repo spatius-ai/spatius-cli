@@ -310,7 +310,8 @@ export const definitions: Definition[] = [
   },
   {
     path: 'subscription get',
-    description: "Read the selected App owner's current account subscription.",
+    description:
+      "Read the App owner's subscription using SPATIUS_APP_ID + SPATIUS_API_KEY, or Studio setup when unset.",
     output:
       'subscription with current plan, status, entitlements, and optional billing dates and scheduled change; monthlyCredits is a string allocation, not a remaining balance.',
     example: 'spatius subscription get',
@@ -401,7 +402,7 @@ export const definitions: Definition[] = [
   {
     path: 'avatars list',
     description:
-      'List public or custom avatars through Studio login; no app setup required.',
+      'List avatars through Studio login, or public avatars with SPATIUS_APP_ID + SPATIUS_API_KEY.',
     output:
       'type, avatars, pagination.nextPageToken, and custom status counts when available.',
     example: 'spatius avatars list --type public --page-size 20',
@@ -409,7 +410,7 @@ export const definitions: Definition[] = [
       ...pages,
       {
         flags: '--type <type>',
-        description: 'Studio avatar collection (default: custom).',
+        description: 'Avatar collection (default: custom; always uses Studio).',
         choices: ['public', 'custom'],
         default: 'custom',
       },
@@ -420,7 +421,9 @@ export const definitions: Definition[] = [
       },
     ],
     run: async (_, v, c) =>
-      c.studio.listAvatars({ ...pageOptions(v), type: str(v, 'type') }),
+      str(v, 'type') === 'public' && c.workflows.usesAppEnvironment
+        ? c.workflows.listPublicAvatars(pageOptions(v))
+        : c.studio.listAvatars({ ...pageOptions(v), type: str(v, 'type') }),
   },
   {
     path: 'videos create',

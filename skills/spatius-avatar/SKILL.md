@@ -1,6 +1,6 @@
 ---
 name: spatius-avatar
-description: List public and custom Studio avatars, create Spatius avatars from portrait images, and poll avatar creation jobs with Spatius CLI. Use for avatar discovery, creation, and recovery, including preparing local image inputs.
+description: List public and custom Spatius avatars, create avatars from portrait images, and poll avatar creation jobs with Spatius CLI. Use for avatar discovery through Studio or App environment credentials, creation, and recovery, including preparing local image inputs.
 license: MIT
 metadata:
   version: '0.1.0-beta.0'
@@ -8,8 +8,11 @@ metadata:
 
 # Create a Spatius avatar
 
-For discovery, Studio login is sufficient; no app setup or Open API enablement
-is required. Choose a collection explicitly:
+For public discovery, a complete `SPATIUS_APP_ID` + `SPATIUS_API_KEY` environment
+pair calls Console's `/v1/open/public-avatars` without Studio login or setup.
+Have a secret manager inject the pair; never ask for its values in chat. Without
+either variable, public discovery retains Studio login. Custom discovery always
+uses Studio login and ignores App credentials. Choose a collection explicitly:
 
 ```sh
 spatius avatars list --type public --page-size 20
@@ -22,9 +25,15 @@ contain `type`, `avatars`, `pagination.nextPageToken`, and custom status `counts
 when supplied by Studio. Request the next page with `--page-token`, retaining
 the collection, page size, and filters. Custom status filters accept
 `success`, `generating`, and `failure`; omit the filter for all statuses.
-Public lists reject `--status`. An empty page is valid; follow its next token
-when present. On 401, log in; on 403, check Studio permission rather than running
-setup or repeatedly retrying. A failed application is not a reason to create
+Public lists reject `--status` and default to the `prism` model. App-mode results
+keep the same output shape and omit `totalCount`. Start from the first page when
+switching between Studio and App modes; their tokens are not interchangeable.
+An empty page is valid; follow its next token when present. App mode rejects
+partial/empty credentials before requests and never falls back on failure.
+On App 401, verify the environment pair and Console region; do not log in or run
+setup to repair it. On 404, verify the new endpoint is deployed in that region.
+On Studio 401, log in; on 403, check permission rather than repeatedly retrying.
+A failed application is not a reason to create
 another avatar automatically.
 
 Public items use `id` as the avatar ID. Custom items distinguish the display

@@ -407,6 +407,8 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
             cwd: packageDirectory,
             env: {
               ...process.env,
+              SPATIUS_APP_ID: undefined,
+              SPATIUS_API_KEY: undefined,
               SPATIUS_NO_UPDATE_NOTIFIER: '1',
               SPATIUS_CONFIG_DIR: configDir,
               SPATIUS_STUDIO_URL: origin,
@@ -691,3 +693,284 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
     await rm(directory, { recursive: true, force: true });
   }
 }, 30_000);
+
+it('uses environment App credentials for read queries without login, persistence, or identity fallback', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'spatius-app-reads-'));
+  const configDir = join(directory, 'config');
+  const envKey = 'synthetic-environment-api-key';
+  const requests: Array<{
+    path: string;
+    app?: string;
+    key?: string;
+    bearer?: string;
+  }> = [];
+  let status = 200;
+  const avatar = {
+    id: avatarId,
+    name: 'Public presenter',
+    avatarModel: 'prism',
+  };
+  const cursor = 'opaque+/= next';
+  const server = createServer((request, response) => {
+    const url = new URL(request.url!, 'http://localhost');
+    requests.push({
+      path: request.url!,
+      app: request.headers['x-app-id'] as string | undefined,
+      key: request.headers['x-api-key'] as string | undefined,
+      bearer: request.headers.authorization,
+    });
+    response.writeHead(status, {
+      'content-type': 'application/json',
+      'retry-after': '0',
+    });
+    response.end(
+      JSON.stringify(
+        status !== 200
+          ? { error: { code: `HTTP_${status}`, message: envKey } }
+          : url.pathname === '/v1/open/subscription'
+            ? subscription
+            : url.pathname === '/v1/auth/me'
+              ? { user: { id: userId } }
+              : url.pathname === '/v1/apps/app_saved'
+                ? {
+                    app: {
+                      appId: 'app_saved',
+                      name: 'Saved app',
+                      createdAt: '2026-01-01T00:00:00Z',
+                      apiKeys: [
+                        {
+                          apiKey: 'synthetic-saved-key',
+                          createdAt: '2026-01-01T00:00:00Z',
+                        },
+                      ],
+                    },
+                  }
+                : url.pathname === '/v2/console/custom-avatars'
+                  ? { avatars: [{ avatarId }], pagination: {} }
+                  : {
+                      publicAvatars: url.searchParams.has(
+                        'pagination.pageToken',
+                      )
+                        ? []
+                        : [avatar],
+                      pagination: {
+                        nextPageToken: url.searchParams.has(
+                          'pagination.pageToken',
+                        )
+                          ? ''
+                          : cursor,
+                        totalCount: 1,
+                      },
+                    },
+      ),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as { port: number };
+  const origin = `http://127.0.0.1:${address.port}`;
+  const run = (
+    args: string[],
+    env: NodeJS.ProcessEnv = {
+      SPATIUS_APP_ID: 'app_environment',
+      SPATIUS_API_KEY: envKey,
+    },
+  ) =>
+    new Promise<{ code: number | null; stdout: string; stderr: string }>(
+      (resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ['--import', 'tsx', cli, ...args],
+          {
+            cwd: packageDirectory,
+            env: {
+              ...process.env,
+              SPATIUS_APP_ID: undefined,
+              SPATIUS_API_KEY: undefined,
+              SPATIUS_CONFIG_DIR: configDir,
+              SPATIUS_NO_UPDATE_NOTIFIER: '1',
+              SPATIUS_STUDIO_URL: origin,
+              SPATIUS_STUDIO_WEB_URL: origin,
+              SPATIUS_CONSOLE_URL: origin,
+              SPATIUS_MEDIA_URL: origin,
+              ...env,
+            },
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        );
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString();
+        });
+        child.stderr.on('data', (chunk: Buffer) => {
+          stderr += chunk.toString();
+        });
+        child.once('error', reject);
+        child.once('close', (code) => {
+          try {
+            for (const key of [envKey, 'synthetic-saved-key'])
+              expect(stdout + stderr).not.toContain(key);
+            resolve({ code, stdout, stderr });
+          } catch (error) {
+            reject(error);
+          }
+        });
+      },
+    );
+  const subscriptionArgs = ['subscription', 'get'];
+  const publicArgs = ['avatars', 'list', '--type', 'public'];
+  try {
+    const first = await run(subscriptionArgs);
+    expect(first.code).toBe(0);
+    expect(JSON.parse(first.stdout).data).toEqual(subscription);
+    expect(await readdir(directory)).toEqual([]);
+    const page = await run([...publicArgs, '--page-size', '7']);
+    expect(JSON.parse(page.stdout).data).toEqual({
+      type: 'public',
+      avatars: [avatar],
+      pagination: { nextPageToken: cursor },
+    });
+    const last = await run([
+      ...publicArgs,
+      '--page-size',
+      '7',
+      '--page-token',
+      cursor,
+    ]);
+    expect(JSON.parse(last.stdout).data).toEqual({
+      type: 'public',
+      avatars: [],
+      pagination: { nextPageToken: '' },
+    });
+    expect(
+      new URL(requests.at(-1)!.path, origin).searchParams.get(
+        'pagination.pageToken',
+      ),
+    ).toBe(cursor);
+    expect(
+      new URL(requests.at(-1)!.path, origin).searchParams.get(
+        'pagination.pageSize',
+      ),
+    ).toBe('7');
+    expect(
+      requests.every(
+        (request) =>
+          request.app === 'app_environment' &&
+          request.key === envKey &&
+          request.bearer === undefined,
+      ),
+    ).toBe(true);
+
+    // A different saved identity must not select the App or trigger Studio reads.
+    const storage = new AuthStorage(configDir);
+    const originKey = hash(`${origin}\n${origin}`);
+    const profileKey = hash(`${originKey}\n${userId}`);
+    await storage.locked(async (state) => {
+      state.active[originKey] = profileKey;
+      state.profiles[profileKey] = {
+        userId,
+        studioOrigin: origin,
+        consoleOrigin: origin,
+        accessToken: secrets[0],
+        refreshToken: secrets[1],
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        appId: 'app_saved',
+        apiKey: 'synthetic-saved-key',
+      };
+      await storage.write(state);
+    });
+    const saved = await storage.read();
+    const before = requests.length;
+    expect((await run(subscriptionArgs)).code).toBe(0);
+    expect(requests.slice(before)).toEqual([
+      {
+        path: '/v1/open/subscription',
+        app: 'app_environment',
+        key: envKey,
+        bearer: undefined,
+      },
+    ]);
+    for (const args of [subscriptionArgs, publicArgs]) {
+      for (const env of [
+        { SPATIUS_APP_ID: 'app_environment' },
+        { SPATIUS_API_KEY: envKey },
+        { SPATIUS_APP_ID: '', SPATIUS_API_KEY: envKey },
+        { SPATIUS_APP_ID: 'app_environment', SPATIUS_API_KEY: '' },
+        { SPATIUS_APP_ID: 'app_environment', SPATIUS_API_KEY: '  ' },
+        { SPATIUS_APP_ID: 'bad\napp', SPATIUS_API_KEY: envKey },
+        { SPATIUS_APP_ID: 'app_environment', SPATIUS_API_KEY: 'bad\nkey' },
+      ]) {
+        const count = requests.length;
+        const result = await run(args, env);
+        expect(result.code).toBe(1);
+        expect(JSON.parse(result.stderr).error.code).toBe('INVALID_CONFIG');
+        expect(requests).toHaveLength(count);
+      }
+      for (const code of [401, 403, 404, 429, 503]) {
+        status = code;
+        const count = requests.length;
+        const result = await run(args);
+        expect(result.code).toBe(1);
+        expect(JSON.parse(result.stderr).error.code).toBe(`HTTP_${code}`);
+        const attempts = requests.slice(count);
+        expect(attempts).toHaveLength(code >= 500 || code === 429 ? 4 : 1);
+        expect(
+          attempts.every(
+            (request) =>
+              request.path.startsWith('/v1/open/') &&
+              request.app === 'app_environment' &&
+              request.key === envKey &&
+              !request.bearer,
+          ),
+        ).toBe(true);
+      }
+    }
+    status = 200;
+    for (const flags of [
+      ['--status', 'success'],
+      ['--page-size', '0'],
+      ['--page-size', '101'],
+      ['--page-size', '1.5'],
+      ['--app-id', 'app_saved'],
+    ]) {
+      const count = requests.length;
+      expect((await run([...publicArgs, ...flags])).code).not.toBe(0);
+      expect(requests).toHaveLength(count);
+    }
+    expect(await storage.read()).toEqual(saved);
+    const customStart = requests.length;
+    const custom = await run(['avatars', 'list', '--type', 'custom']);
+    expect(JSON.parse(custom.stdout).data).toEqual({
+      type: 'custom',
+      avatars: [{ avatarId }],
+      pagination: { nextPageToken: '' },
+    });
+    expect(
+      requests
+        .slice(customStart)
+        .every(
+          (request) =>
+            !request.app &&
+            !request.key &&
+            request.bearer === `Bearer ${secrets[0]}`,
+        ),
+    ).toBe(true);
+    const legacy = await run(publicArgs, {});
+    expect(legacy.code).toBe(0);
+    expect(requests.at(-1)!.path).toBe(
+      '/v2/console/public-avatars?pagination.pageSize=20',
+    );
+    const setup = await run(subscriptionArgs, {});
+    expect(setup).toMatchObject({ code: 0, stderr: '' });
+    expect(requests.at(-1)).toEqual({
+      path: '/v1/open/subscription',
+      app: 'app_saved',
+      key: 'synthetic-saved-key',
+      bearer: undefined,
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);

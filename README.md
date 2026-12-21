@@ -29,6 +29,14 @@ spatius auth login
 spatius setup
 ```
 
+For automated subscription and public-avatar queries, inject `SPATIUS_APP_ID`
+and `SPATIUS_API_KEY` together through your secret manager, then run
+`spatius subscription get` or `spatius avatars list --type public`.
+These two queries need no Studio login or setup. Partial or empty credentials
+fail without falling back to saved credentials. Other workflows retain Studio
+login/setup requirements. See [App authentication](docs/workflows.md#app-authentication-for-read-queries)
+for endpoint availability and credential boundaries.
+
 ### Shell completions
 
 The interactive installer can set these up for you. To configure them manually,

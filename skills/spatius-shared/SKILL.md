@@ -39,6 +39,18 @@ skipped and GitHub sources may differ from npm. Inspect per-skill version status
 skill mismatch. An absent skill is reported without installing it. Do not
 interpret a successful skills subprocess as proof that versions match.
 
+For `subscription get` and `avatars list --type public`, first check whether the
+user intends App automation with `SPATIUS_APP_ID` and `SPATIUS_API_KEY`. Have a
+secret manager inject both; do not request their values in chat or read credential
+files. A complete non-empty pair selects App identity without login/setup and
+sends only `X-App-ID` and `X-API-Key` to Console. Partial, empty, or malformed
+values fail before requests; invalid pairs and service failures never fall back
+to Studio, saved setup keys, or another endpoint. The CLI never saves these values.
+Custom lists and other workflows retain Studio authentication; these variables
+do not enable App-only creation or video workflows.
+
+When neither variable is set, retain the existing Studio login/setup flow:
+
 ```sh
 spatius auth status
 spatius auth login
@@ -94,8 +106,9 @@ To check the selected App owner's current plan, use:
 spatius subscription get
 ```
 
-This read-only Console API command uses the App ID and API key selected by
-`spatius setup` as `X-App-ID` and `X-API-Key`. All Apps owned by one account
+This read-only Console API command uses the environment pair above, or the App
+ID and API key selected by `spatius setup` when neither variable is set.
+All Apps owned by one account
 return the same subscription; Avatar creation enrollment is not required.
 The result's `subscription` contains the current plan, status, entitlements,
 optional billing-period dates, and an optional `scheduledChange`. Keep
