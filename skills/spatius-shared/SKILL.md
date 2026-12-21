@@ -1,6 +1,6 @@
 ---
 name: spatius-shared
-description: Set up Spatius CLI authentication, manage Studio apps and API keys, generate session tokens, inspect command schemas, and recover account access for avatar or video workflows. Use when preparing Spatius CLI, managing app credentials or session tokens, or resolving authentication and setup errors.
+description: Set up Spatius CLI authentication, manage Studio apps and API keys, query account subscriptions and plan entitlements, generate session tokens, and inspect command schemas. Use when preparing Spatius CLI, checking plans or scheduled subscription changes, managing credentials or session tokens, or resolving authentication and setup errors.
 license: MIT
 metadata:
   version: '0.1.0-beta.0'
@@ -87,6 +87,26 @@ returns a secret `sessionToken` on stdout; send it only to the intended private
 destination. It retrieves an existing key through Studio and generates the token
 at the configured Console origin. Read [Studio management](references/studio-management.md)
 for key selection, region configuration, and lost-response recovery.
+
+To check the selected App owner's current plan, use:
+
+```sh
+spatius subscription get
+```
+
+This read-only Console API command uses the App ID and API key selected by
+`spatius setup` as `X-App-ID` and `X-API-Key`. All Apps owned by one account
+return the same subscription; Avatar creation enrollment is not required.
+The result's `subscription` contains the current plan, status, entitlements,
+optional billing-period dates, and an optional `scheduledChange`. Keep
+`monthlyCredits` as a decimal string, since it can exceed JavaScript's safe
+integer range. It is the monthly allocation, not a remaining balance;
+connection and session-duration limits apply to realtime sessions, not Video jobs.
+A pending cancellation or downgrade leaves current entitlements unchanged until
+`scheduledChange.effectiveAt`; `cancelRequestedAt` is only the request date.
+Free subscriptions omit billing dates and scheduled changes. Manage purchases
+and subscription changes in Studio. See [recovery](references/recovery.md)
+for failed queries or an endpoint not yet deployed in the intended environment.
 
 For terminal completion setup, read [shell completions](references/completions.md).
 `spatius completion <shell>` emits shell code and rejects `--json`; do not parse

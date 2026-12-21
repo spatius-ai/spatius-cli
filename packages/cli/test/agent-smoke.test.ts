@@ -33,6 +33,19 @@ const videoJobId = '10000000-0000-4000-8000-000000000004';
 const failedJobId = '10000000-0000-4000-8000-000000000005';
 const expiredJobId = '10000000-0000-4000-8000-000000000006';
 const appId = 'app_agent_smoke';
+const subscription = {
+  subscription: {
+    planName: 'Free',
+    billingPeriod: 'free',
+    status: 'active',
+    entitlements: {
+      monthlyCredits: '500',
+      maxConcurrentConnections: 1,
+      maxSessionDurationMinutes: 5,
+      isUnlimited: false,
+    },
+  },
+};
 const secrets = [
   'synthetic-smoke-access',
   'synthetic-smoke-refresh',
@@ -215,6 +228,12 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
     }
     if (url.pathname === `/v1/apps/${appId}`)
       return respond(response, { app: app() });
+    if (url.pathname === '/v1/open/subscription') {
+      expect(request.method).toBe('GET');
+      expect(url.search).toBe('');
+      expect(bytes.length).toBe(0);
+      return respond(response, subscription);
+    }
     if (url.pathname === '/v1/uploads') {
       const input = body() as CreateUpload;
       const expected = input.kind === 'avatar-image' ? imageBytes : audioBytes;
@@ -470,6 +489,7 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
     expect(schema.commands.map((command) => command.path)).toEqual(
       expect.arrayContaining([
         'setup',
+        'subscription get',
         'avatars create',
         'avatars jobs wait',
         'videos create',
@@ -481,12 +501,17 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
       authenticated: true,
       userId,
     });
+    expect(await run(['subscription', 'get'])).toMatchObject({
+      code: 1,
+      error: { code: 'SETUP_REQUIRED' },
+    });
     expect(await success(['setup'])).toMatchObject({
       appId,
       userId,
       reused: false,
     });
     expect(await success(['setup'])).toMatchObject({ appId, reused: true });
+    expect(await success(['subscription', 'get'])).toEqual(subscription);
     expect(mutations).toEqual([
       'POST /v1/apps',
       `POST /v1/apps/${appId}/api-keys`,

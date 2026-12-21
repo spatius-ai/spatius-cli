@@ -30,6 +30,14 @@ the operation ID and `expireAt`, and generate again only intentionally. Session
 tokens are not saved and cannot be recovered or resumed. See
 [session-token guidance](studio-management.md#session-tokens).
 
+For `subscription get`, a failed query never establishes a Free, expired, or
+canceled subscription. On 401, verify the selected App and key through setup;
+do not try session-token authentication. On 404, verify endpoint availability
+and `SPATIUS_CONSOLE_URL` in the intended environment; the API may not yet be
+deployed. On 429 or 5xx, the CLI retries with bounded backoff; if it still fails,
+reduce query frequency or retry later. Subscription and Avatar reads share the
+account quota. Do not rerun setup or create apps to fix service failures.
+
 Do not echo credentials, refresh tokens, or credential-file contents. Download
 URLs and temporary input URLs are bearer links: anyone possessing them can read
 the file until expiry. Use them only for the intended workflow; avoid putting

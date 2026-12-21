@@ -97,6 +97,79 @@ function uploadFor(body: {
   };
 }
 
+describe('account subscription', () => {
+  it.each(['free', 'cancel', 'downgrade'])(
+    'preserves the %s subscription response without interpreting entitlements',
+    async (change) => {
+      const result = {
+        subscription: {
+          planName: change === 'free' ? 'Free' : 'Custom plan name',
+          billingPeriod: change === 'free' ? 'free' : 'yearly',
+          status: 'active',
+          entitlements: {
+            monthlyCredits: change === 'free' ? '0' : '9223372036854775807',
+            maxConcurrentConnections: 0,
+            maxSessionDurationMinutes: 73,
+            isUnlimited: false,
+          },
+          ...(change === 'free'
+            ? {}
+            : {
+                currentPeriodStart: '2026-01-01T00:00:00Z',
+                currentPeriodEnd: '2027-01-01T00:00:00Z',
+                scheduledChange: {
+                  type: change,
+                  targetPlanName: change === 'cancel' ? 'Free' : 'Starter',
+                  targetBillingPeriod: change === 'cancel' ? 'free' : 'monthly',
+                  effectiveAt: '2027-01-01T00:00:00Z',
+                  ...(change === 'cancel'
+                    ? { cancelRequestedAt: '2026-12-20T08:00:00Z' }
+                    : {}),
+                },
+              }),
+        },
+      };
+      const send = vi.fn<typeof fetch>(async (url, options) => {
+        expect(String(url)).toBe(`${consoleOrigin}/v1/open/subscription`);
+        expect(options?.method).toBe('GET');
+        expect(options?.body).toBeUndefined();
+        const headers = new Headers(options?.headers);
+        expect(headers.get('X-App-ID')).toBe('app-example');
+        expect(headers.get('X-API-Key')).toBe('api-secret');
+        expect(headers.has('authorization')).toBe(false);
+        return json(result);
+      });
+      expect(await workflows(send).getSubscription()).toEqual(result);
+      expect(await readdir(directory)).toEqual([]);
+    },
+  );
+
+  it.each([
+    [401, 'unauthorized', false],
+    [404, 'HTTP_404', false],
+    [429, 'rate_limit_exceeded', true],
+    [500, 'internal_error', true],
+    [503, 'service_unavailable', true],
+  ] as const)(
+    'reports HTTP %s as a failure, with bounded retries only for transient errors',
+    async (status, code, retryable) => {
+      const send = vi.fn<typeof fetch>(async () => {
+        const response = json(
+          { error: { ...(status === 404 ? {} : { code }) } },
+          status,
+        );
+        response.headers.set('retry-after', '0');
+        return response;
+      });
+      await expect(workflows(send).getSubscription()).rejects.toMatchObject({
+        code,
+        options: { status, retryable },
+      });
+      expect(send).toHaveBeenCalledTimes(retryable ? 4 : 1);
+    },
+  );
+});
+
 describe('creation recovery', () => {
   it('preserves the HTTP request ID when adding creation recovery metadata', async () => {
     const send = vi.fn<typeof fetch>(

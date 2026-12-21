@@ -309,6 +309,14 @@ export const definitions: Definition[] = [
       c.studio.createSessionToken(str(v, 'appId') ?? '', str(v, 'keyId')),
   },
   {
+    path: 'subscription get',
+    description: "Read the selected App owner's current account subscription.",
+    output:
+      'subscription with current plan, status, entitlements, and optional billing dates and scheduled change; monthlyCredits is a string allocation, not a remaining balance.',
+    example: 'spatius subscription get',
+    run: async (_, __, c) => c.workflows.getSubscription(),
+  },
+  {
     path: 'assets upload',
     description: 'Upload a local input to temporary storage.',
     output: 'Upload ID, accepted parts, status, and completed URL/expiration.',

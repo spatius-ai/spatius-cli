@@ -949,6 +949,9 @@ export class Workflows {
       },
     );
   }
+  getSubscription() {
+    return this.consoleRequest<unknown>('/subscription');
+  }
   getAvatar(id: string) {
     return this.consoleRequest<unknown>(
       `/avatars/${identifier(id, 'Avatar ID')}`,
