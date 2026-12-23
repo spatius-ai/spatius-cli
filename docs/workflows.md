@@ -30,14 +30,19 @@ the terminal; use the printed versioned npx commands in the meantime.
 Ctrl+C exits 130 and stops local work without rolling back completed steps.
 Studio failures retain the normal login and uncertain-creation recovery rules.
 The installer never automatically retries app/key creation with
-`--retry-uncertain`. Studio login/setup does not grant Avatar or Video API approval.
+`--retry-uncertain`.
 
 ## Authentication and output
 
 Run `spatius auth login`, approve in a browser on the same machine, then run
-`spatius setup`. Login is required for credential setup and temporary uploads;
-Open API enablement still requires administrator approval. The CLI does not
-grant access or alter creation allowances. API-key-only CLI use is not supported.
+`spatius setup`. The CLI requires login for credential setup and temporary
+uploads. API-key-only CLI use is not supported.
+
+The Video API authenticates requests with the App ID and API key. Access is
+available by default, subject to your plan, balance, and account restrictions.
+You need permission to render the selected avatar. An administrator can suspend
+new video requests while you retain read access to existing jobs. Avatar
+creation requires separate enrollment and an available Avatar Creations balance.
 
 The Studio API and browser approval page have separate origins. Environment
 settings are optional for production; configure both origins explicitly when
@@ -150,7 +155,10 @@ and Console region/access before trying again.
 
 ## Create, poll, and download
 
-This Bash example requires `jq`. Supply your own portrait and speech files.
+This Bash example requires `jq` and creates a new avatar from your portrait.
+To use an existing permitted avatar, set `AVATAR_ID` to its ID and skip the
+four avatar steps between `spatius setup` and `VIDEO_CREATE`. Supply your own
+speech file in either case.
 
 ```sh
 set -euo pipefail
