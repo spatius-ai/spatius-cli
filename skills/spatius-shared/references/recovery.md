@@ -31,22 +31,13 @@ the operation ID and `expireAt`, and generate again only intentionally. Session
 tokens are not saved and cannot be recovered or resumed. See
 [session-token guidance](studio-management.md#session-tokens).
 
-For environment App queries (`subscription get`, `avatars list --type public`),
-`INVALID_CONFIG` requires setting valid non-empty `SPATIUS_APP_ID` and
-`SPATIUS_API_KEY` together, or intentionally unsetting both to return to the
-existing Studio flow. Never fill a missing value from saved setup credentials.
-On 401, verify the pair belongs to the same active App and Console environment;
-do not run login/setup or switch identities to retry. Custom lists still need
-Studio login. Keys must stay in private environment injection, not CLI flags.
+For environment App queries (`credits get`, `subscription get`, `avatars list --type public`), fix `INVALID_CONFIG` by supplying both `SPATIUS_APP_ID` and `SPATIUS_API_KEY` privately, not as CLI flags. Never fill a missing value from saved setup credentials. Unset both only to intentionally return to the Studio flow. Custom lists still need Studio login.
 
-For `subscription get`, a failed query never establishes a Free, expired, or
-canceled subscription. Without environment credentials, a 401 requires checking
-the selected App and key through setup; do not try session-token authentication.
-For either App read endpoint, on 404, verify endpoint availability
-and `SPATIUS_CONSOLE_URL` in the intended environment; the API may not yet be
-deployed. On 429 or 5xx, the CLI retries with bounded backoff; if it still fails,
-reduce query frequency or retry later. Subscription and Avatar reads share the
-account quota. Do not rerun setup or create apps to fix service failures.
+On 401 with environment credentials, verify the pair belongs to the same active App and Console environment. Do not run login/setup or switch identities to retry. For a saved App, check the selected App and key through setup instead. Do not try session-token authentication.
+
+If `credits get` fails or returns `INVALID_RESPONSE`, report the balance as unknown. Never substitute zero, unlimited, or the subscription's `monthlyCredits`. A failed `subscription get` does not establish a Free, expired, or canceled subscription.
+
+On 404, verify that the endpoint is deployed at `SPATIUS_CONSOLE_URL`. On 429 or 5xx, the CLI retries with bounded backoff. If retries fail, reduce query frequency or try later. Credits, Subscription, and Avatar reads share the account quota. Do not rerun setup or create Apps to fix service failures.
 
 Do not echo credentials, refresh tokens, or credential-file contents. Download
 URLs and temporary input URLs are bearer links: anyone possessing them can read

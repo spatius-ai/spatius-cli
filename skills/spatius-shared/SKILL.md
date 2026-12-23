@@ -1,6 +1,6 @@
 ---
 name: spatius-shared
-description: Set up Spatius CLI authentication, manage Studio apps and API keys, query account subscriptions and plan entitlements, generate session tokens, and inspect command schemas. Use when preparing Spatius CLI, checking plans or scheduled subscription changes, managing credentials or session tokens, or resolving authentication and setup errors.
+description: Checks Spatius credit balances, subscriptions, and plan entitlements. Sets up CLI authentication, manages Studio apps and API keys, generates session tokens, and inspects command schemas. Use when asked how many credits remain, what plan or scheduled changes apply, or how to configure or troubleshoot Spatius CLI credentials.
 license: MIT
 metadata:
   version: '0.1.0-beta.0'
@@ -39,15 +39,9 @@ skipped and GitHub sources may differ from npm. Inspect per-skill version status
 skill mismatch. An absent skill is reported without installing it. Do not
 interpret a successful skills subprocess as proof that versions match.
 
-For `subscription get` and `avatars list --type public`, first check whether the
-user intends App automation with `SPATIUS_APP_ID` and `SPATIUS_API_KEY`. Have a
-secret manager inject both; do not request their values in chat or read credential
-files. A complete non-empty pair selects App identity without login/setup and
-sends only `X-App-ID` and `X-API-Key` to Console. Partial, empty, or malformed
-values fail before requests; invalid pairs and service failures never fall back
-to Studio, saved setup keys, or another endpoint. The CLI never saves these values.
-Custom lists and other workflows retain Studio authentication; these variables
-do not enable App-only creation or video workflows.
+For `credits get`, `subscription get`, and `avatars list --type public`, check whether the user intends App automation. Have a secret manager inject both `SPATIUS_APP_ID` and `SPATIUS_API_KEY`; do not request their values in chat or read credential files.
+
+The CLI sends the pair as `X-App-ID` and `X-API-Key` to Console without Studio login or setup. It never saves these values. Partial, empty, or malformed pairs fail before requests. Errors never trigger a fallback to Studio, saved keys, or another endpoint. Custom lists, creation, and video workflows still require Studio authentication.
 
 When neither variable is set, retain the existing Studio login/setup flow:
 
@@ -100,16 +94,24 @@ destination. It retrieves an existing key through Studio and generates the token
 at the configured Console origin. Read [Studio management](references/studio-management.md)
 for key selection, region configuration, and lost-response recovery.
 
-To check the selected App owner's current plan, use:
+For the App owner's remaining credits, query the balance directly, not the subscription:
+
+```sh
+spatius credits get
+```
+
+If `data.balance.isUnlimited` is true, report unlimited credits; there is no amount. Otherwise, keep `data.balance.availableCredits` as a signed integer string, even for large or negative balances. The server truncates toward zero like Studio, so `"0"` can mean a fraction of a credit remains. This is separate from Avatar Creations.
+
+For the App owner's plan and monthly allocation, use:
 
 ```sh
 spatius subscription get
 ```
 
-This read-only Console API command uses the environment pair above, or the App
-ID and API key selected by `spatius setup` when neither variable is set.
-All Apps owned by one account
-return the same subscription; Avatar creation enrollment is not required.
+Both reads use the environment pair above, or the App ID and API key selected by `spatius setup` when neither variable is set.
+
+All Apps owned by one account share the same subscription and credit balance. Neither query requires Avatar creation enrollment.
+
 The result's `subscription` contains the current plan, status, entitlements,
 optional billing-period dates, and an optional `scheduledChange`. Keep
 `monthlyCredits` as a decimal string, since it can exceed JavaScript's safe

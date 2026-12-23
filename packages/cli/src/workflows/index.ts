@@ -998,6 +998,28 @@ export class Workflows {
   getSubscription() {
     return this.consoleRequest<unknown>('/subscription', { appRead: true });
   }
+  async getCredits() {
+    const response = await this.consoleRequest<{
+      balance?: { isUnlimited?: unknown; availableCredits?: unknown };
+    }>('/credits', { appRead: true });
+    const { isUnlimited, availableCredits } = response?.balance ?? {};
+    if (isUnlimited === true && availableCredits === undefined)
+      return { balance: { isUnlimited } };
+    if (
+      isUnlimited === false &&
+      typeof availableCredits === 'string' &&
+      /^-?\d+$/.test(availableCredits)
+    )
+      return { balance: { isUnlimited, availableCredits } };
+    throw new CliError(
+      'INVALID_RESPONSE',
+      'The service returned an invalid credit balance.',
+      {
+        recovery:
+          'Check that the configured Console supports GET /v1/open/credits. The balance is unknown.',
+      },
+    );
+  }
   async listPublicAvatars(options: ListOptions = {}) {
     if (options.statuses !== undefined)
       throw new CliError(

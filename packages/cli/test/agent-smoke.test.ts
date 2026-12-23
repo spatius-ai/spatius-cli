@@ -492,6 +492,7 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
       expect.arrayContaining([
         'setup',
         'subscription get',
+        'credits get',
         'avatars create',
         'avatars jobs wait',
         'videos create',
@@ -504,6 +505,10 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
       userId,
     });
     expect(await run(['subscription', 'get'])).toMatchObject({
+      code: 1,
+      error: { code: 'SETUP_REQUIRED' },
+    });
+    expect(await run(['credits', 'get'])).toMatchObject({
       code: 1,
       error: { code: 'SETUP_REQUIRED' },
     });
@@ -710,6 +715,7 @@ it('uses environment App credentials for read queries without login, persistence
     name: 'Public presenter',
     avatarModel: 'prism',
   };
+  const credits = { balance: { isUnlimited: false, availableCredits: '6500' } };
   const cursor = 'opaque+/= next';
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
@@ -723,6 +729,10 @@ it('uses environment App credentials for read queries without login, persistence
       'content-type': 'application/json',
       'retry-after': '0',
     });
+    if (status === 200 && url.pathname === '/v1/open/credits') {
+      response.end(JSON.stringify(credits));
+      return;
+    }
     response.end(
       JSON.stringify(
         status !== 200
@@ -818,11 +828,19 @@ it('uses environment App credentials for read queries without login, persistence
       },
     );
   const subscriptionArgs = ['subscription', 'get'];
+  const creditsArgs = ['credits', 'get'];
   const publicArgs = ['avatars', 'list', '--type', 'public'];
   try {
     const first = await run(subscriptionArgs);
     expect(first.code).toBe(0);
     expect(JSON.parse(first.stdout).data).toEqual(subscription);
+    const balance = await run(creditsArgs);
+    expect(balance.code).toBe(0);
+    expect(JSON.parse(balance.stdout)).toEqual({
+      schemaVersion: 1,
+      ok: true,
+      data: credits,
+    });
     expect(await readdir(directory)).toEqual([]);
     const page = await run([...publicArgs, '--page-size', '7']);
     expect(JSON.parse(page.stdout).data).toEqual({
@@ -882,6 +900,7 @@ it('uses environment App credentials for read queries without login, persistence
     const saved = await storage.read();
     const before = requests.length;
     expect((await run(subscriptionArgs)).code).toBe(0);
+    expect((await run(creditsArgs)).code).toBe(0);
     expect(requests.slice(before)).toEqual([
       {
         path: '/v1/open/subscription',
@@ -889,8 +908,14 @@ it('uses environment App credentials for read queries without login, persistence
         key: envKey,
         bearer: undefined,
       },
+      {
+        path: '/v1/open/credits',
+        app: 'app_environment',
+        key: envKey,
+        bearer: undefined,
+      },
     ]);
-    for (const args of [subscriptionArgs, publicArgs]) {
+    for (const args of [subscriptionArgs, creditsArgs, publicArgs]) {
       for (const env of [
         { SPATIUS_APP_ID: 'app_environment' },
         { SPATIUS_API_KEY: envKey },
@@ -911,6 +936,7 @@ it('uses environment App credentials for read queries without login, persistence
         const count = requests.length;
         const result = await run(args);
         expect(result.code).toBe(1);
+        expect(result.stdout).toBe('');
         expect(JSON.parse(result.stderr).error.code).toBe(`HTTP_${code}`);
         const attempts = requests.slice(count);
         expect(attempts).toHaveLength(code >= 500 || code === 429 ? 4 : 1);
@@ -960,14 +986,16 @@ it('uses environment App credentials for read queries without login, persistence
     expect(requests.at(-1)!.path).toBe(
       '/v2/console/public-avatars?pagination.pageSize=20',
     );
-    const setup = await run(subscriptionArgs, {});
-    expect(setup).toMatchObject({ code: 0, stderr: '' });
-    expect(requests.at(-1)).toEqual({
-      path: '/v1/open/subscription',
-      app: 'app_saved',
-      key: 'synthetic-saved-key',
-      bearer: undefined,
-    });
+    for (const args of [subscriptionArgs, creditsArgs]) {
+      const setup = await run(args, {});
+      expect(setup).toMatchObject({ code: 0, stderr: '' });
+      expect(requests.at(-1)).toEqual({
+        path: `/v1/open/${args[0]}`,
+        app: 'app_saved',
+        key: 'synthetic-saved-key',
+        bearer: undefined,
+      });
+    }
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

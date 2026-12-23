@@ -35,10 +35,10 @@ The installer never automatically retries app/key creation with
 ## Authentication and output
 
 Run `spatius auth login`, approve in a browser on the same machine, then run
-`spatius setup`. Login is required for credential setup and temporary uploads;
-Open API enablement still requires administrator approval. The CLI does not
-grant access or alter creation allowances. Subscription and public-avatar queries
-also support the App-only environment authentication described below.
+`spatius setup`. Login is required for credential setup and temporary uploads.
+The CLI does not grant access or alter creation allowances. Credit balance,
+subscription, and public-avatar queries also support the App-only environment
+authentication described below.
 
 The Studio API and browser approval page have separate origins. Environment
 settings are optional for production; configure both origins explicitly when
@@ -63,6 +63,7 @@ repository configuration, shell history, or diagnostics. With both variables set
 
 ```sh
 spatius subscription get
+spatius credits get
 spatius avatars list --type public --page-size 20
 ```
 
@@ -75,19 +76,25 @@ flags are rejected. Invalid or mismatched pairs fail at the server without
 switching to a saved key, Studio identity, or the old public-list endpoint.
 Environment credentials are never saved or included in CLI results.
 
-With neither variable set, subscription queries retain the existing Studio
-login/setup credential flow and public lists retain the Studio endpoint.
+With neither variable set, subscription and balance queries use the App credentials
+selected during Studio setup. Public lists retain the Studio endpoint.
 Custom lists always use Studio login, even when App variables are present.
 The variables do not authenticate custom lists, creation, uploads, app/key
 management, or video workflows. No new interactive Bearer mode is enabled.
 
-The Console deployment must provide `GET /v1/open/subscription` and
-`GET /v1/open/public-avatars`. The public endpoint is new; confirm availability
-in the target region before releasing or using this CLI integration. A 404 is
-an endpoint/environment failure, not an empty catalogue or a Free subscription.
+Check that the target Console deployment supports the selected endpoint:
+`GET /v1/open/subscription`, `GET /v1/open/credits`, or `GET /v1/open/public-avatars`.
+A 404 indicates an unavailable endpoint, not an empty catalogue, a Free plan, or a zero balance.
 On 401, check the pair belongs to the same active App in that environment;
 login/setup cannot repair an App-mode request. Transient reads retry with bounded
 backoff and never change identity.
+
+`spatius credits get` returns the current balance shared by all Apps of the owner.
+When `data.balance.isUnlimited` is true, skip low-balance alerts and expect no amount.
+Otherwise, `data.balance.availableCredits` is a signed integer string. Like Studio,
+the server drops the fractional part: 6,500.5 returns `"6500"` and −0.5 returns `"0"`.
+If the query fails, the balance is unknown. Never substitute the monthly allocation
+from `spatius subscription get`.
 
 Public results keep `type`, `avatars`, and `pagination.nextPageToken`; the
 default model is `prism`, and `totalCount` is not exposed. Pass `--page-token`

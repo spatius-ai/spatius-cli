@@ -170,6 +170,50 @@ describe('account subscription', () => {
   );
 });
 
+describe('account credit balance', () => {
+  it.each([
+    { isUnlimited: false, availableCredits: '0' },
+    { isUnlimited: false, availableCredits: '-17' },
+    { isUnlimited: false, availableCredits: '9223372036854775807' },
+    { isUnlimited: true },
+  ])('returns only the public balance fields for %j', async (balance) => {
+    const send = vi.fn<typeof fetch>(async () =>
+      json({
+        userId: 'user-example',
+        balance: { ...balance, availableCu: '1' },
+      }),
+    );
+    expect(await workflows(send).getCredits()).toStrictEqual({ balance });
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      `${consoleOrigin}/v1/open/credits`,
+      expect.objectContaining({ method: 'GET', redirect: 'error' }),
+    );
+    const request = send.mock.calls[0]![1];
+    expect(request?.body).toBeUndefined();
+    const headers = new Headers(request?.headers);
+    expect(headers.get('X-App-ID')).toBe('app-example');
+    expect(headers.get('X-API-Key')).toBe('api-secret');
+    expect(headers.has('authorization')).toBe(false);
+  });
+
+  it.each([
+    null,
+    {},
+    { error: { code: 'internal_error' } },
+    { balance: { availableCredits: '0' } },
+    { balance: { isUnlimited: false } },
+    { balance: { isUnlimited: false, availableCredits: 0 } },
+    { balance: { isUnlimited: false, availableCredits: '1.2' } },
+    { balance: { isUnlimited: true, availableCredits: '0' } },
+  ])('rejects invalid balances instead of assuming zero: %j', async (data) => {
+    await expect(
+      workflows(async () => json(data)).getCredits(),
+    ).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    });
+  });
+});
+
 describe('public avatar App reads', () => {
   it.each([
     null,

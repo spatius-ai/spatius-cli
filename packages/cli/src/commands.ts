@@ -318,6 +318,15 @@ export const definitions: Definition[] = [
     run: async (_, __, c) => c.workflows.getSubscription(),
   },
   {
+    path: 'credits get',
+    description:
+      "Read the App owner's remaining credit balance using SPATIUS_APP_ID + SPATIUS_API_KEY, or Studio setup when unset.",
+    output:
+      'balance.isUnlimited and, only for finite balances, balance.availableCredits as a signed integer string. The server truncates toward zero like Studio, so "0" can mean less than one credit.',
+    example: 'spatius credits get',
+    run: async (_, __, c) => c.workflows.getCredits(),
+  },
+  {
     path: 'assets upload',
     description: 'Upload a local input to temporary storage.',
     output: 'Upload ID, accepted parts, status, and completed URL/expiration.',
