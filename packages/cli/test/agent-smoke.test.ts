@@ -699,7 +699,7 @@ it('lets an agent follow setup → local portrait → interrupted video → reta
   }
 }, 30_000);
 
-it('uses environment App credentials for read queries without login, persistence, or identity fallback', async () => {
+it('uses environment App credentials for API operations without Studio login or identity fallback', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'spatius-app-reads-'));
   const configDir = join(directory, 'config');
   const envKey = 'synthetic-environment-api-key';
@@ -715,7 +715,43 @@ it('uses environment App credentials for read queries without login, persistence
     name: 'Public presenter',
     avatarModel: 'prism',
   };
+  const customAvatars = [
+    {
+      id: avatarJobId,
+      jobId: avatarJobId,
+      status: 'CUSTOM_AVATAR_STATUS_GENERATING',
+      currentStage: 'preprocessing',
+    },
+    {
+      id: 'studio-apply',
+      applyId: 'studio-apply',
+      status: 'CUSTOM_AVATAR_STATUS_GENERATING',
+      applyStatus: 'AVATAR_APPLY_STATUS_TRAINING_MODEL',
+      progress: {
+        totalSteps: 8,
+        currentStep: 3,
+        currentStage: 'training',
+        percentage: 37,
+      },
+    },
+    {
+      id: failedJobId,
+      jobId: failedJobId,
+      status: 'CUSTOM_AVATAR_STATUS_FAILURE',
+      failureCode: 'invalid_image',
+      failureReason: 'Choose a clear portrait.',
+    },
+    {
+      id: avatarId,
+      avatarId,
+      name: 'Studio-created presenter',
+      status: 'CUSTOM_AVATAR_STATUS_SUCCESS',
+      avatarModel: 'spectrum',
+      coverUrl: 'https://assets.example.test/cover.png',
+    },
+  ];
   const credits = { balance: { isUnlimited: false, availableCredits: '6500' } };
+  const customCounts = { all: 9, success: 4, generating: 3, failure: 2 };
   const cursor = 'opaque+/= next';
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
@@ -725,14 +761,62 @@ it('uses environment App credentials for read queries without login, persistence
       key: request.headers['x-api-key'] as string | undefined,
       bearer: request.headers.authorization,
     });
+    if (status === 200) {
+      if (url.pathname === '/signed.mp4') {
+        response.end('App-mode MP4 fixture');
+        return;
+      }
+      let data: unknown;
+      if (url.pathname === '/v1/console/session-tokens')
+        data = { sessionToken: 'synthetic-environment-session-token' };
+      else if (url.pathname === '/v1/open/credits') data = credits;
+      else if (url.pathname === '/v1/open/custom-avatars')
+        data = url.searchParams.has('pagination.pageToken')
+          ? { counts: { ...customCounts, all: 10, success: 5 }, pagination: {} }
+          : {
+              avatars: url.searchParams.has('statuses')
+                ? customAvatars.slice(1, 3)
+                : customAvatars,
+              counts: customCounts,
+              pagination: {
+                totalCount: url.searchParams.has('statuses') ? 5 : 9,
+                nextPageToken: cursor,
+              },
+            };
+      else if (
+        request.method === 'POST' &&
+        ['/v1/open/avatars', '/v1/open/videos'].includes(url.pathname)
+      )
+        data = {
+          jobId: url.pathname.endsWith('/avatars') ? avatarJobId : videoJobId,
+          status: 'queued',
+        };
+      else if (url.pathname === `/v1/open/avatars/${avatarId}`)
+        data = { avatar: { avatarId } };
+      else if (/\/v1\/open\/(avatar|video)-jobs\//.test(url.pathname))
+        data = {
+          job: {
+            id: url.pathname.split('/').at(-1),
+            avatarId,
+            status: 'succeeded',
+          },
+          videoUrl: `http://${request.headers.host}/signed.mp4`,
+        };
+      else if (/\/v1\/open\/(avatar|video)-jobs$/.test(url.pathname))
+        data = {
+          jobs: [{ id: videoJobId, status: 'succeeded' }],
+          pagination: { nextPageToken: '' },
+        };
+      if (data) {
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify(data));
+        return;
+      }
+    }
     response.writeHead(status, {
       'content-type': 'application/json',
       'retry-after': '0',
     });
-    if (status === 200 && url.pathname === '/v1/open/credits') {
-      response.end(JSON.stringify(credits));
-      return;
-    }
     response.end(
       JSON.stringify(
         status !== 200
@@ -830,6 +914,7 @@ it('uses environment App credentials for read queries without login, persistence
   const subscriptionArgs = ['subscription', 'get'];
   const creditsArgs = ['credits', 'get'];
   const publicArgs = ['avatars', 'list', '--type', 'public'];
+  const customArgs = ['avatars', 'list', '--type', 'custom'];
   try {
     const first = await run(subscriptionArgs);
     expect(first.code).toBe(0);
@@ -879,6 +964,159 @@ it('uses environment App credentials for read queries without login, persistence
       ),
     ).toBe(true);
 
+    // Both explicit and default custom discovery work with no Studio profile.
+    for (const args of [customArgs, ['avatars', 'list']]) {
+      const custom = await run(args);
+      expect(custom.code).toBe(0);
+      expect(JSON.parse(custom.stdout).data).toEqual({
+        type: 'custom',
+        avatars: customAvatars,
+        pagination: { nextPageToken: cursor },
+        counts: customCounts,
+      });
+      expect(requests.at(-1)).toEqual({
+        path: '/v1/open/custom-avatars?pagination.pageSize=20',
+        app: 'app_environment',
+        key: envKey,
+        bearer: undefined,
+      });
+    }
+    const filtered = await run([
+      ...customArgs,
+      '--status',
+      'generating,failure',
+      '--page-size',
+      '2',
+    ]);
+    expect(JSON.parse(filtered.stdout).data).toEqual({
+      type: 'custom',
+      avatars: customAvatars.slice(1, 3),
+      pagination: { nextPageToken: cursor },
+      counts: customCounts,
+    });
+    const filteredQuery = new URL(requests.at(-1)!.path, origin).searchParams;
+    expect(filteredQuery.getAll('statuses')).toEqual([
+      'CUSTOM_AVATAR_STATUS_GENERATING',
+      'CUSTOM_AVATAR_STATUS_FAILURE',
+    ]);
+    expect(filteredQuery.get('pagination.pageSize')).toBe('2');
+    // The next response is live, not a snapshot or a client-side merged page.
+    const customLast = await run([
+      ...customArgs,
+      '--page-token',
+      cursor,
+      '--page-size',
+      '2',
+      '--status',
+      'generating,failure',
+    ]);
+    expect(JSON.parse(customLast.stdout).data).toEqual({
+      type: 'custom',
+      avatars: [],
+      pagination: { nextPageToken: '' },
+      counts: { all: 10, success: 5, generating: 3, failure: 2 },
+    });
+    const nextQuery = new URL(requests.at(-1)!.path, origin).searchParams;
+    expect(nextQuery.get('pagination.pageToken')).toBe(cursor);
+    expect(nextQuery.get('pagination.pageSize')).toBe('2');
+    expect(nextQuery.getAll('statuses')).toEqual([
+      'CUSTOM_AVATAR_STATUS_GENERATING',
+      'CUSTOM_AVATAR_STATUS_FAILURE',
+    ]);
+
+    const operationsStart = requests.length;
+    const avatarResult = await run([
+      'avatars',
+      'create',
+      '--image',
+      'https://source.example.test/portrait.png',
+      '--wait',
+    ]);
+    expect(avatarResult.code).toBe(0);
+    expect(JSON.parse(avatarResult.stdout).data.job.avatarId).toBe(avatarId);
+    const videoResult = await run([
+      'videos',
+      'create',
+      '--avatar-id',
+      avatarId,
+      '--audio',
+      'https://source.example.test/speech.wav',
+      '--wait',
+    ]);
+    expect(videoResult.code).toBe(0);
+    expect(JSON.parse(videoResult.stdout).data.job.status).toBe('succeeded');
+    const operationId = JSON.parse(videoResult.stdout).data.operationId;
+    const countBeforeResume = requests.length;
+    expect(
+      (await run(['videos', 'create', '--resume', operationId])).code,
+    ).toBe(0);
+    expect(requests).toHaveLength(countBeforeResume);
+    const readCommands = [
+      ['avatars', 'get', avatarId],
+      ['avatars', 'jobs', 'get', avatarJobId],
+      ['avatars', 'jobs', 'list', '--status', 'queued,processing'],
+      ['avatars', 'jobs', 'wait', avatarJobId],
+      ['videos', 'get', videoJobId],
+      ['videos', 'list', '--page-size', '7'],
+      ['videos', 'wait', videoJobId],
+    ];
+    for (const args of readCommands) expect((await run(args)).code).toBe(0);
+    const output = join(directory, 'app-video.mp4');
+    expect(
+      (await run(['videos', 'download', videoJobId, '--output', output])).code,
+    ).toBe(0);
+    expect(await readFile(output, 'utf8')).toBe('App-mode MP4 fixture');
+    const tokenArgs = ['apps', 'session-tokens', 'create'];
+    const token = await run([...tokenArgs, '--key-id', hash(envKey)]);
+    expect(token.code).toBe(0);
+    expect(JSON.parse(token.stdout).data).toMatchObject({
+      appId: 'app_environment',
+      keyId: hash(envKey),
+      sessionToken: 'synthetic-environment-session-token',
+    });
+    expect(token.stderr).not.toContain('synthetic-environment-session-token');
+    for (const request of requests.slice(operationsStart)) {
+      expect(request.bearer).toBeUndefined();
+      expect(request.app).toBe(
+        request.path.startsWith('/v1/open/') ? 'app_environment' : undefined,
+      );
+      expect(request.key).toBe(
+        request.path === '/signed.mp4' ? undefined : envKey,
+      );
+    }
+    const beforeConflicts = requests.length;
+    expect((await run([...tokenArgs, '--app-id', ''])).code).toBe(2);
+    expect((await run([...tokenArgs, '--app-id', 'app_saved'])).code).toBe(2);
+    expect(
+      (await run([...tokenArgs, '--key-id', hash('another-key')])).code,
+    ).toBe(1);
+    expect(requests).toHaveLength(beforeConflicts);
+    for (const file of await readdir(configDir, { recursive: true })) {
+      if (!file.endsWith('.json')) continue;
+      const saved = await readFile(join(configDir, file), 'utf8');
+      expect(saved).not.toContain(envKey);
+      expect(saved).not.toContain('synthetic-environment-session-token');
+    }
+    expect(await readdir(configDir)).toEqual(['operations']);
+
+    // Local media and App management still require user login.
+    const localAudio = join(directory, 'speech.wav');
+    await writeFile(localAudio, speech());
+    const beforeUserCommands = requests.length;
+    for (const args of [
+      ['assets', 'upload', localAudio, '--kind', 'audio'],
+      ['videos', 'create', '--avatar-id', avatarId, '--audio', localAudio],
+      ['apps', 'list'],
+    ]) {
+      const result = await run(args);
+      expect(result.code).toBe(1);
+      expect(
+        JSON.parse(result.stderr.split('\n').filter(Boolean).at(-1)!).error
+          .code,
+      ).toBe('AUTH_REQUIRED');
+    }
+    expect(requests).toHaveLength(beforeUserCommands);
+
     // A different saved identity must not select the App or trigger Studio reads.
     const storage = new AuthStorage(configDir);
     const originKey = hash(`${origin}\n${origin}`);
@@ -915,7 +1153,15 @@ it('uses environment App credentials for read queries without login, persistence
         bearer: undefined,
       },
     ]);
-    for (const args of [subscriptionArgs, creditsArgs, publicArgs]) {
+    for (const args of [
+      subscriptionArgs,
+      creditsArgs,
+      publicArgs,
+      customArgs,
+      ['avatars', 'list'],
+      ['videos', 'get', videoJobId],
+      tokenArgs,
+    ]) {
       for (const env of [
         { SPATIUS_APP_ID: 'app_environment' },
         { SPATIUS_API_KEY: envKey },
@@ -931,25 +1177,66 @@ it('uses environment App credentials for read queries without login, persistence
         expect(JSON.parse(result.stderr).error.code).toBe('INVALID_CONFIG');
         expect(requests).toHaveLength(count);
       }
-      for (const code of [401, 403, 404, 429, 503]) {
+      for (const code of [400, 401, 403, 404, 429, 503]) {
         status = code;
         const count = requests.length;
         const result = await run(args);
         expect(result.code).toBe(1);
         expect(result.stdout).toBe('');
-        expect(JSON.parse(result.stderr).error.code).toBe(`HTTP_${code}`);
+        expect(
+          JSON.parse(result.stderr.split('\n').filter(Boolean).at(-1)!).error
+            .code,
+        ).toBe(args === tokenArgs ? 'SESSION_TOKEN_FAILED' : `HTTP_${code}`);
         const attempts = requests.slice(count);
-        expect(attempts).toHaveLength(code >= 500 || code === 429 ? 4 : 1);
+        expect(attempts).toHaveLength(
+          args !== tokenArgs && (code >= 500 || code === 429) ? 4 : 1,
+        );
         expect(
           attempts.every(
             (request) =>
-              request.path.startsWith('/v1/open/') &&
-              request.app === 'app_environment' &&
+              request.path.startsWith(
+                args === tokenArgs ? '/v1/console/' : '/v1/open/',
+              ) &&
+              request.app ===
+                (args === tokenArgs ? undefined : 'app_environment') &&
               request.key === envKey &&
               !request.bearer,
           ),
         ).toBe(true);
       }
+    }
+    status = 403;
+    for (const args of [
+      [
+        'avatars',
+        'create',
+        '--image',
+        'https://source.example.test/portrait.png',
+      ],
+      [
+        'videos',
+        'create',
+        '--avatar-id',
+        avatarId,
+        '--audio',
+        'https://source.example.test/speech.wav',
+      ],
+    ]) {
+      const beforeRejection = requests.length;
+      const result = await run(args);
+      expect(result.code).toBe(1);
+      expect(
+        JSON.parse(result.stderr.split('\n').filter(Boolean).at(-1)!).error
+          .code,
+      ).toBe('HTTP_403');
+      expect(requests.slice(beforeRejection)).toEqual([
+        {
+          path: args[0] === 'avatars' ? '/v1/open/avatars' : '/v1/open/videos',
+          app: 'app_environment',
+          key: envKey,
+          bearer: undefined,
+        },
+      ]);
     }
     status = 200;
     for (const flags of [
@@ -964,8 +1251,19 @@ it('uses environment App credentials for read queries without login, persistence
       expect(requests).toHaveLength(count);
     }
     expect(await storage.read()).toEqual(saved);
+    for (const flags of [
+      ['--status', 'processing'],
+      ['--status', 'success,'],
+      ['--page-size', '0'],
+      ['--page-size', '101'],
+      ['--page-size', '1.5'],
+    ]) {
+      const count = requests.length;
+      expect((await run([...customArgs, ...flags])).code).toBe(2);
+      expect(requests).toHaveLength(count);
+    }
     const customStart = requests.length;
-    const custom = await run(['avatars', 'list', '--type', 'custom']);
+    const custom = await run(customArgs, {});
     expect(JSON.parse(custom.stdout).data).toEqual({
       type: 'custom',
       avatars: [{ avatarId }],
@@ -981,6 +1279,9 @@ it('uses environment App credentials for read queries without login, persistence
             request.bearer === `Bearer ${secrets[0]}`,
         ),
     ).toBe(true);
+    expect(requests.at(-1)!.path).toBe(
+      '/v2/console/custom-avatars?pagination.pageSize=20',
+    );
     const legacy = await run(publicArgs, {});
     expect(legacy.code).toBe(0);
     expect(requests.at(-1)!.path).toBe(
@@ -1001,4 +1302,4 @@ it('uses environment App credentials for read queries without login, persistence
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);

@@ -8,26 +8,34 @@ metadata:
 
 # Create a Spatius avatar
 
-For public discovery, a complete `SPATIUS_APP_ID` + `SPATIUS_API_KEY` environment
-pair calls Console's `/v1/open/public-avatars` without Studio login or setup.
+For public/custom discovery, a complete `SPATIUS_APP_ID` + `SPATIUS_API_KEY` environment
+pair calls Console's `/v1/open/public-avatars` or `/v1/open/custom-avatars` without Studio login or setup.
 Have a secret manager inject the pair; never ask for its values in chat. Without
-either variable, public discovery retains Studio login. Custom discovery always
-uses Studio login and ignores App credentials. Choose a collection explicitly:
+either variable, both collections retain Studio login. Choose a collection explicitly:
 
 ```sh
 spatius avatars list --type public --page-size 20
 spatius avatars list --type custom --status success,generating --page-size 20
 ```
 
-`avatars list` defaults to `custom` and now reads Studio's custom collection,
-including completed avatars and pending/failed creation applications. Results
+`avatars list` defaults to the complete `custom` collection,
+including completed avatars and pending/failed creation applications. App mode
+also includes Open jobs before an application exists. Resources belong to the
+App owner's account, including Studio-created avatars; different Apps of that
+account share the visible collection. Results
 contain `type`, `avatars`, `pagination.nextPageToken`, and custom status `counts`
-when supplied by Studio. Request the next page with `--page-token`, retaining
+when available. Custom counts are global account-visible totals, not the filtered
+page size. Preserve stages, failure details, model and any progress returned;
+missing progress does not mean 0% and must not be invented. Request the next page with `--page-token`, retaining
 the collection, page size, and filters. Custom status filters accept
 `success`, `generating`, and `failure`; omit the filter for all statuses.
 Public lists reject `--status` and default to the `prism` model. App-mode results
 keep the same output shape and omit `totalCount`. Start from the first page when
 switching between Studio and App modes; their tokens are not interchangeable.
+Custom App tokens are also distinct from completed-avatar and job-list tokens.
+Pagination is live, not a snapshot: additions, deletion and status changes can
+move entries across pages. Restart when filters change and refresh from the first
+page after changes; never use these tokens as durable sync cursors.
 An empty page is valid; follow its next token when present. App mode rejects
 partial/empty credentials before requests and never falls back on failure.
 On App 401, verify the environment pair and Console region; do not log in or run
@@ -37,14 +45,19 @@ A failed application is not a reason to create
 another avatar automatically.
 
 Public items use `id` as the avatar ID. Custom items distinguish the display
-`id`, renderable `avatarId`, and creation `applyId`; do not pass a pending
+`id`, renderable `avatarId`, creation `applyId`, and optional `jobId`; do not pass a pending
 application's `id` or `applyId` to a video request. Use a successful custom item's
-`avatarId` once available. Listing does not grant render permission.
-`avatars get`, avatar creation/jobs, and video workflows retain their Open API
-behavior and need setup and service access.
+`avatarId` once available. Display `id` can change over the lifecycle; keep the
+creation's `jobId` and use `avatars jobs get/wait` to track it. Listing does not grant render permission.
+`avatars get`, avatar creation/jobs, and video workflows use Open APIs and require
+service access. With the App environment pair, they need no Studio login/setup
+for URL inputs, details, jobs, waits, or resume. Local files still require Studio
+login for the CLI's temporary upload; App credentials authenticate the subsequent
+creation. Without either variable, retain the existing Studio/setup flow.
 
-Check `spatius auth status` and use the shared setup skill if login or app setup
-is missing. Read `spatius schema avatars create` for installed command details.
+Check `spatius auth status` only when a Studio operation or local upload needs it.
+Use the shared setup skill when Studio login/setup is intended. Read
+`spatius schema avatars create` for installed command details.
 
 Use an existing local portrait or the user's public URL. The image must be JPEG
 or PNG, at most 5 MiB, with its shorter side at least 340 pixels. PNG must be

@@ -42,7 +42,13 @@ This explicitly generates and returns a secret `sessionToken` on stdout, with
 the frontend. Keep the token in the intended private consumer; do not echo it
 in chat, diagnostics, commits, or shared logs.
 
-The CLI uses Studio login to fetch the first available app key. To select a
+With `SPATIUS_APP_ID` and `SPATIUS_API_KEY` injected together, the CLI uses that
+key directly without Studio login/setup. Omit `--app-id` or supply the matching
+App ID. An explicit `--key-id` must match that key's full fingerprint; conflicts
+fail before requests and never select a Studio key. Partial, empty, or malformed
+environment credentials fail without fallback.
+
+Without either variable, the CLI uses Studio login to fetch the first available app key. To select a
 particular key, supply `--key-id <full-keyId>` from `apps keys list`. Selection
 follows pagination and never substitutes another key for an explicit fingerprint.
 `APP_KEY_UNAVAILABLE` means no matching key exists. Create a key explicitly if
@@ -55,6 +61,9 @@ to the intended region before login and subsequent CLI commands. CLI profiles
 are scoped by both Studio and Console origins, so changing the region can
 require login again. Redirects are rejected. This is the frontend's Console
 session endpoint, not a `/v1/open` route or Studio CLI login token exchange.
+It authenticates only the key and derives the token's user from the key creator,
+not Open API's App-owner identity. The CLI's App ID metadata does not validate
+an App-ID/key association at this key-only endpoint.
 
 An operation record containing the resolved key fingerprint and expiry is saved
 before one POST. Neither the API key nor session token is saved in that record.

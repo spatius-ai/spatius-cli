@@ -29,12 +29,12 @@ spatius auth login
 spatius setup
 ```
 
-For automated reads, inject `SPATIUS_APP_ID` and `SPATIUS_API_KEY` together
-through your secret manager. Run `spatius credits get` for the current balance,
-`spatius subscription get` for plan allowances, or `spatius avatars list --type public`
-for public avatars. These queries need no Studio login or setup. Partial or empty credentials
-fail without falling back to saved credentials. Other workflows retain Studio
-login/setup requirements. See [App authentication](docs/workflows.md#app-authentication-for-read-queries)
+For App automation, inject `SPATIUS_APP_ID` and `SPATIUS_API_KEY` together through
+your secret manager. Credits, subscription, and public/custom-avatar queries, URL-based avatar/video
+creation, details, jobs, downloads, and session-token issuance then need no Studio
+login or setup. Partial or empty credentials fail without falling back to saved
+credentials. Local uploads and app/key management
+still require Studio login. See [App authentication](docs/workflows.md#app-authentication)
 for endpoint availability and credential boundaries.
 
 ### Shell completions

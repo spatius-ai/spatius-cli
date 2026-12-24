@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdir,
   readFile,
@@ -23,6 +23,12 @@ export function identifier(value: string, label = 'ID'): string {
 /** Journals contain signed source URLs, so treat the entire directory as private. */
 export class StateStore {
   readonly directory: string;
+  static forApp(root: string, consoleOrigin: string, appId: string) {
+    const scope = createHash('sha256')
+      .update(JSON.stringify([consoleOrigin, appId]))
+      .digest('hex');
+    return new StateStore(root, `app-${scope}`);
+  }
   constructor(root: string, profileKey: string) {
     if (!/^[a-zA-Z0-9_-]+$/.test(profileKey))
       throw new CliError('INVALID_PROFILE', 'Invalid account profile.');
@@ -46,10 +52,10 @@ export class StateStore {
         );
       throw new CliError(
         'OPERATION_NOT_FOUND',
-        'No saved operation exists for this account and ID.',
+        'No saved operation exists for this identity and ID.',
         {
           recovery:
-            'Use the operation ID returned by the original command under the same Studio account.',
+            'Use the original operation ID, authentication mode, App or Studio account, and service environment.',
         },
       );
     }

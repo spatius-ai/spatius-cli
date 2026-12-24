@@ -293,20 +293,24 @@ export const definitions: Definition[] = [
   {
     path: 'apps session-tokens create',
     description:
-      'Generate a 24-hour session token using an owned Studio app key, as in the frontend.',
+      'Generate a 24-hour session token using App environment credentials, or an owned Studio app key when unset.',
     flags: [
-      studioApp,
+      {
+        ...studioApp,
+        description:
+          'App ID; defaults to SPATIUS_APP_ID in App mode, required with Studio login.',
+      },
       {
         flags: '--key-id <key-id>',
         description:
-          'Full keyId from apps keys list; defaults to the first available key.',
+          'Full keyId; must match the environment key in App mode, otherwise selects a Studio key.',
       },
     ],
     output:
       'operationId, appId, keyId, consoleOrigin, expireAt (Unix seconds), modelVersion, and secret sessionToken. Keep stdout private.',
     example: 'spatius apps session-tokens create --app-id app_example',
     run: async (_, v, c) =>
-      c.studio.createSessionToken(str(v, 'appId') ?? '', str(v, 'keyId')),
+      c.studio.createSessionToken(str(v, 'appId'), str(v, 'keyId')),
   },
   {
     path: 'subscription get',
@@ -411,7 +415,7 @@ export const definitions: Definition[] = [
   {
     path: 'avatars list',
     description:
-      'List avatars through Studio login, or public avatars with SPATIUS_APP_ID + SPATIUS_API_KEY.',
+      'List account custom or public avatars with App environment credentials, or Studio login when unset.',
     output:
       'type, avatars, pagination.nextPageToken, and custom status counts when available.',
     example: 'spatius avatars list --type public --page-size 20',
@@ -419,7 +423,7 @@ export const definitions: Definition[] = [
       ...pages,
       {
         flags: '--type <type>',
-        description: 'Avatar collection (default: custom; always uses Studio).',
+        description: 'Avatar collection (default: custom).',
         choices: ['public', 'custom'],
         default: 'custom',
       },
@@ -430,8 +434,10 @@ export const definitions: Definition[] = [
       },
     ],
     run: async (_, v, c) =>
-      str(v, 'type') === 'public' && c.workflows.usesAppEnvironment
-        ? c.workflows.listPublicAvatars(pageOptions(v))
+      c.workflows.usesAppEnvironment
+        ? str(v, 'type') === 'public'
+          ? c.workflows.listPublicAvatars(pageOptions(v))
+          : c.workflows.listCustomAvatars(pageOptions(v))
         : c.studio.listAvatars({ ...pageOptions(v), type: str(v, 'type') }),
   },
   {

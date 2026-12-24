@@ -13,6 +13,7 @@ import {
   type JobDetail,
 } from '@spatius/contracts';
 import { CliError } from '../core/errors.js';
+import { resolveAppCredentials, type AppCredentials } from '../core/config.js';
 import { requestJson } from '../core/http.js';
 import { MediaClient } from '../client/media.js';
 import { StateStore, identifier } from './state.js';
@@ -28,7 +29,7 @@ export interface WorkflowOptions {
   auth: AuthAccess;
   consoleOrigin: string;
   mediaOrigin: string;
-  appCredentials?: { appId?: string; apiKey?: string };
+  appCredentials?: AppCredentials;
   fetch?: typeof fetch;
   signal?: AbortSignal;
   onProgress?: (event: unknown) => void;
@@ -82,7 +83,8 @@ interface CreateJournal {
   version: 1;
   type: 'avatar' | 'video';
   id: string;
-  userId: string;
+  userId?: string;
+  uploadUserId?: string;
   appId: string;
   consoleOrigin: string;
   mediaOrigin: string;
@@ -121,8 +123,8 @@ export class Workflows {
     };
   }
   private checkScope(
-    journal: { userId: string; consoleOrigin: string; mediaOrigin: string },
-    userId: string,
+    journal: { userId?: string; consoleOrigin: string; mediaOrigin: string },
+    userId: string | undefined,
   ) {
     if (
       journal.userId !== userId ||
@@ -693,8 +695,17 @@ export class Workflows {
           ]),
         ),
       };
-    const { store, userId } = await this.context();
-    const credentials = await this.options.auth.credentials();
+    const credentials = await this.credentials();
+    const { store, userId } = this.usesAppEnvironment
+      ? {
+          store: StateStore.forApp(
+            this.options.auth.stateDirectory(),
+            this.options.consoleOrigin,
+            credentials.appId,
+          ),
+          userId: undefined,
+        }
+      : await this.context();
     const id = options.resume
       ? identifier(options.resume, 'Operation ID')
       : kind === 'video'
@@ -789,10 +800,25 @@ export class Workflows {
                 'INPUT_CHANGED',
                 'The local input changed since this operation started.',
               );
+            // Studio owns the temporary upload; the App independently owns the render.
+            const uploadContext = await this.context();
+            const uploadUserId = journal.userId ?? journal.uploadUserId;
+            if (
+              uploadUserId !== undefined &&
+              uploadUserId !== uploadContext.userId
+            )
+              throw new CliError(
+                'OPERATION_SCOPE_MISMATCH',
+                'Resume local uploads under the original Studio account.',
+              );
+            if (this.usesAppEnvironment && journal.uploadUserId === undefined) {
+              journal.uploadUserId = uploadContext.userId;
+              await store.write(id, journal);
+            }
             // The upload operation is initialized before sending anything. The exact ID is durable in the parent journal.
             let exists = true;
             try {
-              await store.read(input.uploadOperationId);
+              await uploadContext.store.read(input.uploadOperationId);
             } catch (error) {
               if (
                 error instanceof CliError &&
@@ -802,11 +828,11 @@ export class Workflows {
               else throw error;
             }
             if (!exists)
-              await store.write(input.uploadOperationId, {
+              await uploadContext.store.write(input.uploadOperationId, {
                 version: 1,
                 type: 'upload',
                 id: input.uploadOperationId,
-                userId,
+                userId: uploadContext.userId,
                 consoleOrigin: this.options.consoleOrigin,
                 mediaOrigin: this.options.mediaOrigin,
                 kind: input.kind,
@@ -914,6 +940,12 @@ export class Workflows {
       }
     });
   }
+  private async credentials() {
+    return (
+      resolveAppCredentials(this.options.appCredentials) ??
+      this.options.auth.credentials()
+    );
+  }
   private async consoleRequest<T>(
     path: string,
     {
@@ -922,44 +954,25 @@ export class Workflows {
       retry = true,
       signal = this.options.signal,
       owner,
-      appRead = false,
     }: {
       method?: string;
       body?: unknown;
       retry?: boolean;
       signal?: AbortSignal;
-      owner?: { appId: string; userId: string };
-      appRead?: boolean;
+      owner?: { appId: string; userId?: string };
     } = {},
   ): Promise<T> {
-    const environment = appRead && this.usesAppEnvironment;
-    let credentials;
-    if (environment) {
-      const { appId, apiKey } = this.options.appCredentials!;
-      if (
-        !appId ||
-        !apiKey ||
-        !/^[a-zA-Z0-9_-]+$/.test(appId) ||
-        !/^[\x21-\x7e]+$/.test(apiKey)
-      )
-        throw new CliError(
-          'INVALID_CONFIG',
-          'SPATIUS_APP_ID and SPATIUS_API_KEY must both contain valid non-empty App credentials.',
-          {
-            recovery:
-              'Set both variables from the same App in a private environment, or unset both to use Studio login/setup. Values are never saved.',
-          },
-        );
-      credentials = { appId, apiKey };
-    } else {
-      credentials = await this.options.auth.credentials();
-    }
+    const environment = this.usesAppEnvironment;
+    const credentials = await this.credentials();
     if (owner) {
-      const identity = await this.options.auth.identity();
+      const identity = environment
+        ? undefined
+        : await this.options.auth.identity();
       if (
         credentials.appId !== owner.appId ||
-        identity.userId !== owner.userId ||
-        (credentials.userId !== undefined &&
+        identity?.userId !== owner.userId ||
+        ('userId' in credentials &&
+          credentials.userId !== undefined &&
           credentials.userId !== owner.userId)
       )
         throw new CliError(
@@ -996,12 +1009,12 @@ export class Workflows {
     return this.options.appCredentials !== undefined;
   }
   getSubscription() {
-    return this.consoleRequest<unknown>('/subscription', { appRead: true });
+    return this.consoleRequest<unknown>('/subscription');
   }
   async getCredits() {
     const response = await this.consoleRequest<{
       balance?: { isUnlimited?: unknown; availableCredits?: unknown };
-    }>('/credits', { appRead: true });
+    }>('/credits');
     const { isUnlimited, availableCredits } = response?.balance ?? {};
     if (isUnlimited === true && availableCredits === undefined)
       return { balance: { isUnlimited } };
@@ -1020,6 +1033,79 @@ export class Workflows {
       },
     );
   }
+  async listCustomAvatars(options: ListOptions = {}) {
+    const params = new URLSearchParams(
+      this.query({
+        ...options,
+        pageSize: options.pageSize ?? 20,
+        statuses: undefined,
+      }),
+    );
+    for (const status of options.statuses ?? []) {
+      if (!['success', 'generating', 'failure'].includes(status))
+        throw new CliError(
+          'INVALID_ARGUMENT',
+          '--status accepts success,generating,failure.',
+          { exitCode: 2 },
+        );
+      params.append('statuses', `CUSTOM_AVATAR_STATUS_${status.toUpperCase()}`);
+    }
+    const response = await this.consoleRequest<{
+      avatars?: Record<string, unknown>[];
+      pagination?: { nextPageToken?: string };
+      counts?: Record<string, number>;
+    }>(`/custom-avatars?${params}`);
+    const isObject = (value: unknown) =>
+      value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (
+      !isObject(response) ||
+      (response.avatars !== undefined &&
+        (!Array.isArray(response.avatars) ||
+          !response.avatars.every(isObject))) ||
+      (response.pagination !== undefined && !isObject(response.pagination)) ||
+      (response.pagination?.nextPageToken !== undefined &&
+        typeof response.pagination.nextPageToken !== 'string') ||
+      (response.counts !== undefined && !isObject(response.counts))
+    )
+      throw new CliError(
+        'INVALID_RESPONSE',
+        'The service returned an invalid custom avatar page.',
+      );
+    const counts = Object.fromEntries(
+      ['all', 'success', 'generating', 'failure'].map((key) => {
+        const value = response.counts?.[key] ?? 0;
+        if (!Number.isInteger(value) || value < 0)
+          throw new CliError(
+            'INVALID_RESPONSE',
+            'The service returned invalid custom avatar counts.',
+          );
+        return [key, value];
+      }),
+    );
+    return {
+      type: 'custom',
+      avatars: (response.avatars ?? []).map((avatar) => {
+        if (avatar.progress === undefined) return avatar;
+        if (!isObject(avatar.progress))
+          throw new CliError(
+            'INVALID_RESPONSE',
+            'The service returned invalid custom avatar progress.',
+          );
+        return {
+          ...avatar,
+          progress: {
+            totalSteps: 0,
+            currentStep: 0,
+            currentStage: '',
+            percentage: 0,
+            ...avatar.progress,
+          },
+        };
+      }),
+      pagination: { nextPageToken: response.pagination?.nextPageToken ?? '' },
+      counts,
+    };
+  }
   async listPublicAvatars(options: ListOptions = {}) {
     if (options.statuses !== undefined)
       throw new CliError(
@@ -1032,7 +1118,6 @@ export class Workflows {
       pagination?: { nextPageToken?: unknown };
     }>(
       `/public-avatars${this.query({ ...options, pageSize: options.pageSize ?? 20 })}`,
-      { appRead: true },
     );
     if (
       !response ||

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { PART_SIZE, type Upload } from '@spatius/contracts';
 import { Workflows } from '../src/workflows/index.js';
+import { StateStore } from '../src/workflows/state.js';
 import { CliError } from '../src/core/errors.js';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -98,21 +99,22 @@ function uploadFor(body: {
 }
 
 describe('account subscription', () => {
-  it.each(['free', 'cancel', 'downgrade'])(
+  it.each(['free', 'cancel', 'downgrade', 'none'])(
     'preserves the %s subscription response without interpreting entitlements',
     async (change) => {
       const result = {
         subscription: {
           planName: change === 'free' ? 'Free' : 'Custom plan name',
-          billingPeriod: change === 'free' ? 'free' : 'yearly',
+          billingPeriod:
+            change === 'free' ? 'free' : change === 'none' ? 'none' : 'yearly',
           status: 'active',
           entitlements: {
             monthlyCredits: change === 'free' ? '0' : '9223372036854775807',
             maxConcurrentConnections: 0,
             maxSessionDurationMinutes: 73,
-            isUnlimited: false,
+            isUnlimited: change === 'none',
           },
-          ...(change === 'free'
+          ...(change === 'free' || change === 'none'
             ? {}
             : {
                 currentPeriodStart: '2026-01-01T00:00:00Z',
@@ -266,6 +268,267 @@ describe('public avatar App reads', () => {
       expect(new Headers(request?.headers).has('authorization')).toBe(false);
     }
   }, 15_000);
+});
+
+describe('custom avatar App reads', () => {
+  function client(response: unknown) {
+    return new Workflows({
+      auth,
+      consoleOrigin,
+      mediaOrigin,
+      appCredentials: { appId: 'app_environment', apiKey: 'synthetic-key' },
+      fetch: async () => json(response),
+    });
+  }
+
+  it('fills omitted protobuf defaults without inventing preprocessing progress', async () => {
+    expect(await client({}).listCustomAvatars()).toEqual({
+      type: 'custom',
+      avatars: [],
+      pagination: { nextPageToken: '' },
+      counts: { all: 0, success: 0, generating: 0, failure: 0 },
+    });
+    const avatars = [
+      { id: ID, jobId: ID, currentStage: 'queued' },
+      {
+        id: 'studio-apply',
+        applyId: 'studio-apply',
+        progress: { totalSteps: 8 },
+      },
+    ];
+    expect(
+      await client({
+        avatars,
+        counts: { all: 2, generating: 2 },
+      }).listCustomAvatars(),
+    ).toEqual({
+      type: 'custom',
+      avatars: [
+        avatars[0],
+        {
+          ...avatars[1],
+          progress: {
+            totalSteps: 8,
+            currentStep: 0,
+            currentStage: '',
+            percentage: 0,
+          },
+        },
+      ],
+      pagination: { nextPageToken: '' },
+      counts: { all: 2, success: 0, generating: 2, failure: 0 },
+    });
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  it.each([
+    ['success', 'CUSTOM_AVATAR_STATUS_SUCCESS'],
+    ['generating', 'CUSTOM_AVATAR_STATUS_GENERATING'],
+    ['failure', 'CUSTOM_AVATAR_STATUS_FAILURE'],
+  ])(
+    'translates the %s filter and preserves server counts rather than counting this page',
+    async (status, expectedStatus) => {
+      const flow = new Workflows({
+        auth,
+        consoleOrigin,
+        mediaOrigin,
+        appCredentials: { appId: 'app_environment', apiKey: 'synthetic-key' },
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          expect(url.pathname).toBe('/v1/open/custom-avatars');
+          expect(url.searchParams.getAll('statuses')).toEqual([expectedStatus]);
+          return json({
+            avatars: [],
+            counts: { all: 11, success: 6, generating: 3, failure: 2 },
+            pagination: { totalCount: 2 },
+          });
+        },
+      });
+      expect(
+        (await flow.listCustomAvatars({ statuses: [status] })).counts,
+      ).toEqual({ all: 11, success: 6, generating: 3, failure: 2 });
+    },
+  );
+
+  it.each([
+    null,
+    [],
+    { avatars: {} },
+    { avatars: [null] },
+    { pagination: null },
+    { pagination: { nextPageToken: 3 } },
+    { counts: [] },
+    { counts: { all: -1 } },
+    { avatars: [{ progress: false }] },
+  ])('rejects malformed responses: %j', async (response) => {
+    await expect(client(response).listCustomAvatars()).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    });
+  });
+});
+
+describe('App creation identity', () => {
+  const appCredentials = {
+    appId: 'app-environment',
+    apiKey: 'environment-secret',
+  };
+  function appFlow(
+    send: typeof fetch,
+    appId = appCredentials.appId,
+    origin = consoleOrigin,
+  ) {
+    return new Workflows({
+      auth,
+      consoleOrigin: origin,
+      mediaOrigin,
+      appCredentials: { ...appCredentials, appId },
+      fetch: send,
+    });
+  }
+
+  it('resumes URL renders by App and Console environment without consulting Studio, including key rotation', async () => {
+    auth.identity.mockRejectedValue(new Error('Studio must not be consulted'));
+    auth.credentials.mockRejectedValue(
+      new Error('Setup must not be consulted'),
+    );
+    const bodies: string[] = [];
+    const send = vi.fn<typeof fetch>(async (_url, options) => {
+      const headers = new Headers(options?.headers);
+      expect(headers.get('authorization')).toBeNull();
+      expect(headers.get('x-app-id')).toBe(appCredentials.appId);
+      expect(headers.get('x-api-key')).toBe(appCredentials.apiKey);
+      bodies.push(options?.body as string);
+      expect(JSON.parse(bodies.at(-1)!)).toMatchObject({
+        requestId: ID,
+        audioUrl,
+      });
+      if (bodies.length === 1) throw new TypeError('lost response');
+      return json(created);
+    });
+    const input = { avatarId: AVATAR_ID, audio: audioUrl, requestId: ID };
+    const first = await appFlow(send).createVideo(input);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toBe(bodies[1]);
+    const rotated = new Workflows({
+      auth,
+      consoleOrigin,
+      mediaOrigin,
+      appCredentials: { ...appCredentials, apiKey: 'rotated-secret' },
+      fetch: send,
+    });
+    expect(await rotated.createVideo({ resume: ID })).toEqual(first);
+    await expect(
+      appFlow(send).createVideo({
+        ...input,
+        audio: 'https://source.example.test/other.wav',
+      }),
+    ).rejects.toMatchObject({ code: 'REQUEST_ID_CONFLICT' });
+    for (const flow of [
+      appFlow(send, 'other-app'),
+      appFlow(send, appCredentials.appId, 'https://other.example.test'),
+      workflows(send),
+    ]) {
+      // The Studio branch uses a separate identity namespace.
+      auth.credentials.mockResolvedValue({
+        appId: appCredentials.appId,
+        apiKey: 'saved-secret',
+      });
+      auth.identity.mockResolvedValue({
+        userId: 'user-example',
+        profileKey: 'profile-example',
+      });
+      await expect(flow.createVideo({ resume: ID })).rejects.toMatchObject({
+        code: 'OPERATION_NOT_FOUND',
+      });
+    }
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps uncertain App avatar submissions single-shot and journals before submission without credentials', async () => {
+    auth.identity.mockRejectedValue(new Error('No Studio login'));
+    auth.credentials.mockRejectedValue(new Error('No setup'));
+    const store = StateStore.forApp(
+      directory,
+      consoleOrigin,
+      appCredentials.appId,
+    );
+    let operationId = '';
+    const send = vi.fn<typeof fetch>(async (_url, options) => {
+      const files = await readdir(store.directory);
+      const file = files.find((name) => name.endsWith('.json'))!;
+      const saved = await readFile(join(store.directory, file), 'utf8');
+      const journal = JSON.parse(saved);
+      operationId = journal.id;
+      expect(journal.state).toBe('submitting');
+      expect(journal.body).toEqual(JSON.parse(options?.body as string));
+      expect(journal.userId).toBeUndefined();
+      expect(saved).not.toContain(appCredentials.apiKey);
+      throw new TypeError('lost response');
+    });
+    const flow = appFlow(send);
+    await expect(
+      flow.createAvatar({ image: 'https://source.example.test/portrait.png' }),
+    ).rejects.toMatchObject({ code: 'SUBMISSION_UNCERTAIN' });
+    expect(operationId).not.toBe('');
+    await expect(
+      flow.createAvatar({ resume: operationId }),
+    ).rejects.toMatchObject({ code: 'SUBMISSION_UNCERTAIN' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps local uploads user-authenticated and prevents another user from resuming their preparation', async () => {
+    const file = join(directory, 'speech.wav');
+    await writeFile(file, wav());
+    auth.credentials.mockRejectedValue(
+      new Error('App mode must not use setup'),
+    );
+    let allowUpload = false;
+    const send = vi.fn<typeof fetch>(async (url, options) => {
+      const path = new URL(String(url)).pathname;
+      const headers = new Headers(options?.headers);
+      if (path === '/v1/uploads') {
+        expect(headers.get('authorization')).toBe('Bearer studio-secret');
+        expect(headers.get('x-api-key')).toBeNull();
+        if (!allowUpload)
+          return json({ error: { code: 'UPLOAD_DENIED' } }, 403);
+        return json({
+          ...uploadFor(JSON.parse(options?.body as string)),
+          status: 'completed',
+          url: `${mediaOrigin}/files/immutable`,
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        });
+      }
+      expect(path).toBe('/v1/open/videos');
+      expect(headers.get('authorization')).toBeNull();
+      expect(headers.get('x-app-id')).toBe(appCredentials.appId);
+      expect(headers.get('x-api-key')).toBe(appCredentials.apiKey);
+      expect(JSON.parse(options?.body as string).audioUrl).toBe(
+        `${mediaOrigin}/files/immutable`,
+      );
+      return json(created);
+    });
+    const flow = appFlow(send);
+    await expect(
+      flow.createVideo({ avatarId: AVATAR_ID, audio: file, requestId: ID }),
+    ).rejects.toMatchObject({ code: 'UPLOAD_DENIED' });
+    auth.identity.mockResolvedValue({
+      userId: 'other-user',
+      profileKey: 'other-profile',
+    });
+    allowUpload = true;
+    await expect(flow.createVideo({ resume: ID })).rejects.toMatchObject({
+      code: 'OPERATION_SCOPE_MISMATCH',
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    auth.identity.mockResolvedValue({
+      userId: 'user-example',
+      profileKey: 'profile-example',
+    });
+    const upload = await journals();
+    expect(upload[0].type).toBe('upload');
+    expect(await flow.createVideo({ resume: ID })).toMatchObject({ jobId: ID });
+    expect(auth.credentials).not.toHaveBeenCalled();
+  });
 });
 
 describe('creation recovery', () => {
