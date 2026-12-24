@@ -62,6 +62,9 @@ the configured web origin and the exact authorization request path.
 
 ### App authentication
 
+App credential mode, `spatius subscription get`, and `spatius credits get` are
+currently available in `@spatius/cli@beta`.
+
 Inject `SPATIUS_APP_ID` and `SPATIUS_API_KEY` together through your CI secret
 manager or private shell environment. Do not put the key in command arguments,
 repository configuration, shell history, or diagnostics. With both variables set:
@@ -70,6 +73,7 @@ repository configuration, shell history, or diagnostics. With both variables set
 spatius subscription get
 spatius credits get
 spatius avatars list --type public --page-size 20
+spatius avatars list --type custom --page-size 20
 spatius avatars list --status generating,failure --page-size 20
 spatius avatars create --image https://example.com/portrait.png
 spatius videos create --avatar-id 00000000-0000-4000-8000-000000000001 --audio https://example.com/speech.wav
@@ -111,9 +115,9 @@ another App cannot. Records contain resolved inputs, never the environment key.
 Avatar submissions still have no automatic replay after an uncertain response;
 video retries preserve the original request ID and exact input URLs.
 
-The Console deployment must provide `GET /v1/open/subscription`, `GET /v1/open/credits`,
-`GET /v1/open/public-avatars`, and `GET /v1/open/custom-avatars`. Confirm availability
-in the target region before releasing or using this CLI integration. A 404 is
+The default production Console provides `GET /v1/open/subscription`, `GET /v1/open/credits`,
+`GET /v1/open/public-avatars`, and `GET /v1/open/custom-avatars`. If you set
+`SPATIUS_CONSOLE_URL`, confirm that deployment provides them too. A 404 is
 an endpoint/environment failure, not an empty catalogue, a Free subscription, or a zero balance.
 On 401, check the pair belongs to the same active App in that environment;
 login/setup cannot repair an App-mode request. Transient reads retry with bounded
@@ -127,6 +131,14 @@ drops the fractional part: 6,500.5 returns `"6500"` and −0.5 returns `"0"`.
 Keep the string intact, including negative and large values. A failed query means
 the balance is unknown; never substitute zero or the subscription's monthly allocation.
 Credits, subscription, and avatar queries share the account read quota.
+
+`spatius subscription get` returns `data.subscription` with `planName`,
+`billingPeriod`, `status`, and `entitlements`: `monthlyCredits`,
+`maxConcurrentConnections`, `maxSessionDurationMinutes`, and `isUnlimited`.
+`monthlyCredits` is a decimal string giving the monthly allocation, not the
+remaining balance. `currentPeriodStart` and `currentPeriodEnd` appear only when a
+billing period exists; `scheduledChange` appears only for a pending cancellation
+or downgrade, and current entitlements apply until its `effectiveAt`.
 
 Public results keep `type`, `avatars`, and `pagination.nextPageToken`; the
 default model is `prism`, and `totalCount` is not exposed. Pass `--page-token`

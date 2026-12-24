@@ -32,6 +32,9 @@ spatius auth login
 spatius setup
 ```
 
+App credential mode, `spatius credits get`, and `spatius subscription get` are
+currently available in the beta: `npm install -g @spatius/cli@beta`.
+
 For App automation, inject `SPATIUS_APP_ID` and `SPATIUS_API_KEY` together through
 your secret manager. Credits, subscription, and public/custom-avatar queries, URL-based avatar/video
 creation, details, jobs, downloads, and session-token issuance then need no Studio

@@ -61,8 +61,8 @@ the selected App and key through setup; do not try session-token authentication.
 If `credits get` fails or returns `INVALID_RESPONSE`, report the balance as unknown.
 Never substitute zero, unlimited, or the subscription's `monthlyCredits`.
 For App read endpoints, on 404, verify endpoint availability
-and `SPATIUS_CONSOLE_URL` in the intended environment; the API may not yet be
-deployed. On 429 or 5xx, the CLI retries with bounded backoff; if it still fails,
+and `SPATIUS_CONSOLE_URL` in the intended environment; a custom Console may not
+provide these endpoints. On 429 or 5xx, the CLI retries with bounded backoff; if it still fails,
 reduce query frequency or retry later. Credits, Subscription, and Avatar reads share the
 account quota. Do not rerun setup or create apps to fix service failures.
 
