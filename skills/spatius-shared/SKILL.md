@@ -82,8 +82,10 @@ where subsequent CLI commands run. Do not request tokens or passwords in chat.
 
 Setup reuses an owned `Spatius CLI` app and key. If selection is required, use
 `spatius apps list` and `spatius setup --app-id <id>`. Never read credential files
-to obtain keys. Login does not grant Avatar or Video API approval; report a 403
-as an account/permission issue instead of repeatedly logging in.
+to obtain keys. Video API access is available by default with the App ID and
+API key, subject to plan, balance, and account restrictions. Avatar creation
+requires separate enrollment. For HTTP 403, check the permissions for the
+failed operation in [recovery](references/recovery.md) before retrying.
 
 App/key management uses Studio login and does not require `setup` or Open API
 enablement. Read [Studio management](references/studio-management.md) for

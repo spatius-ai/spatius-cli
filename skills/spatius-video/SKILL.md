@@ -16,7 +16,15 @@ manager inject credentials; never request them in chat. Partial/invalid pairs
 fail without identity fallback. Without either variable, retain Studio/setup.
 Local files still require Studio login for the CLI's temporary uploads, but no
 setup in App mode. Check `spatius auth status` when that user identity is needed.
-Video API approval remains a separate backend requirement.
+The CLI authenticates [Video API](https://docs.spatius.ai/api-reference/video-generation?utm_source=spatius-cli)
+requests with the selected App ID and API key. Access is available by default,
+subject to the account's plan, balance, and restrictions.
+
+Use an existing avatar the account has permission to render. If the user
+needs a new avatar, use the avatar skill. Avatar creation requires separate
+enrollment. On HTTP 403 from video creation, check permission to use the
+selected avatar and whether an administrator suspended new video requests.
+The account can still read existing jobs during a suspension.
 
 Use the supplied audio and optional background; the CLI does not synthesize
 speech. Local files upload automatically. Supported audio includes WAV, MP3,

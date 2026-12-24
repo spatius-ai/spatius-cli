@@ -228,7 +228,8 @@ Run `pnpm --filter @spatius/media-worker typegen` after configuration changes.
 ## Live smoke tests
 
 Routine CI uses mocks/local bindings and performs no paid generation. Live tests
-need the intended user's Studio login and approved Avatar/Video API access.
+need the intended user's Studio login and the
+[permissions for each operation](workflows.md#authentication-and-output).
 From an unpublished checkout, run `pnpm package:check`, then use
 `node packages/cli/dist/cli.js` in place of `spatius` in these examples.
 

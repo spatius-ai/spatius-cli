@@ -10,9 +10,15 @@ Spatius-hosted links. Keep login running while the user approves on the same mac
 | `UNSAFE_AUTH_URL`                   | Verify `SPATIUS_STUDIO_WEB_URL` matches the intended Studio frontend; `SPATIUS_STUDIO_URL` is the separate API origin. Do not approve an unexpected host.                           |
 | App selection required              | Choose an owned app from sanitized candidates and run `spatius setup --app-id <id>`.                                                                                                |
 | `BOOTSTRAP_UNCERTAIN`               | Run setup again to reconcile through reads. If unresolved, explain that the prior app/key creation may have succeeded; only use `--retry-uncertain` when a new attempt is intended. |
-| HTTP 402                            | Ask the user to check the Avatar Creations balance in Studio.                                                                                                                       |
-| HTTP 403                            | Check API enablement or avatar permission with the administrator. Login does not change the allowlist.                                                                              |
+| HTTP 402                            | For `insufficient_credits`, check the prepaid video balance. For `insufficient_avatar_units`, check the Avatar Creations balance.                                                   |
+| HTTP 403                            | Check permissions for the failed operation below. Repeating login will not change them.                                                                                             |
 | HTTP 429                            | Respect the retry hint. Stop after bounded retries and report the limiting condition.                                                                                               |
+
+When video creation returns HTTP 403, check permission to render the selected
+avatar and whether an administrator suspended new video requests. Existing
+jobs remain readable during a creation suspension. For avatar creation,
+check Avatar API enrollment and whether creation is enabled. For Studio
+operations, check Studio permissions for the requested resource.
 
 If a cached app was deleted, run `spatius setup` to select or create its replacement.
 If an explicitly supplied `--app-id` is unavailable, choose an owned app instead;

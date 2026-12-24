@@ -6,9 +6,12 @@
 Manage Studio apps and API keys, browse public/custom avatars, and create avatars
 and videos from a coding agent or terminal.
 
-Requires Node.js 22+ and a Spatius Studio account. Avatar creation, detail/jobs,
-and video workflows additionally require Avatar & Video API access.
-Avatar creation uses your existing Avatar Creations balance.
+Requires Node.js 22+ and a Spatius account. Use existing App credentials or run
+Studio login and `spatius setup` for Open API workflows. Local uploads require
+Studio login. Video API access is
+available by default, subject to your plan, balance, and account restrictions.
+Use an avatar you have permission to render. Creating an avatar requires
+separate enrollment and uses your existing Avatar Creations balance.
 
 ## Install
 
