@@ -11,6 +11,8 @@ metadata:
 Use the installed `spatius` executable. If installation is needed, the prerelease
 package is `@spatius/cli@beta` (`npm install -g @spatius/cli@beta`); stable releases
 use `@spatius/cli`. The executable name remains `spatius`.
+App environment credentials, `credits get`, and `subscription get` currently
+require the beta; if `spatius schema` does not list a command, check the installed version.
 For human onboarding, `npx @spatius/cli@beta install` opens an interactive
 installer for the global CLI, optional shell completions, all three bundled skills, and optional Studio
 login/setup. It requires a local terminal outside CI and does not support

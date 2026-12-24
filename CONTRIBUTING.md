@@ -1,6 +1,6 @@
 # Development
 
-Install Node.js 22+ and pnpm 12.3.4, then run:
+Install Node.js 22+ and pnpm 12.30.1, then run:
 
 ```sh
 pnpm install --frozen-lockfile

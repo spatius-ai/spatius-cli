@@ -39,7 +39,7 @@ page after changes; never use these tokens as durable sync cursors.
 An empty page is valid; follow its next token when present. App mode rejects
 partial/empty credentials before requests and never falls back on failure.
 On App 401, verify the environment pair and Console region; do not log in or run
-setup to repair it. On 404, verify the new endpoint is deployed in that region.
+setup to repair it. On 404, verify `SPATIUS_CONSOLE_URL` and that its Console provides the endpoint.
 On Studio 401, log in; on 403, check permission rather than repeatedly retrying.
 A failed application is not a reason to create
 another avatar automatically.
