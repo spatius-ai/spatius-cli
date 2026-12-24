@@ -1,6 +1,6 @@
 ---
 name: spatius-shared
-description: Set up Spatius CLI authentication, manage Studio apps and API keys, generate session tokens, inspect command schemas, and recover account access for avatar or video workflows. Use when preparing Spatius CLI, managing app credentials or session tokens, or resolving authentication and setup errors.
+description: Checks Spatius credit balances, subscriptions, and plan entitlements. Sets up CLI authentication, manages Studio apps and API keys, generates session tokens, and inspects command schemas. Use when asked how many credits remain, what plan or scheduled changes apply, or how to configure or troubleshoot Spatius CLI credentials.
 license: MIT
 metadata:
   version: '0.1.0-beta.0'
@@ -38,6 +38,26 @@ skipped and GitHub sources may differ from npm. Inspect per-skill version status
 `UPDATE_SKILLS_INCOMPLETE` retains the CLI update and requires resolving the
 skill mismatch. An absent skill is reported without installing it. Do not
 interpret a successful skills subprocess as proof that versions match.
+
+For Console operations, first check whether the user intends App automation
+with `SPATIUS_APP_ID` and `SPATIUS_API_KEY`. Have a
+secret manager inject both; do not request their values in chat or read credential
+files. A complete non-empty pair selects App identity without login/setup and
+sends only `X-App-ID` and `X-API-Key` to Console. Partial, empty, or malformed
+values fail before requests; invalid pairs and service failures never fall back
+to Studio, saved setup keys, or another endpoint. The CLI never saves these values.
+This covers credits, subscription, and public/custom-avatar queries, URL-based avatar/video creation,
+avatar details, job lists/details/waits, creation resume, and download-link lookup.
+Session-token issuance also uses the environment key without Studio, but sends
+only `X-API-Key` as required by its existing Console endpoint. Backend permissions
+still apply. App/key management retains Studio authentication.
+Local uploads are CLI infrastructure and still use Studio login, without setup
+in App mode; only the resulting signed URL reaches the App render request.
+Upload resumes remain bound to their original Studio user. App creation records
+are separate from Studio records and require the original App, service environment,
+and authentication mode; a rotated key for the same App is allowed.
+
+When neither variable is set, retain the existing Studio login/setup flow:
 
 ```sh
 spatius auth status
@@ -86,9 +106,42 @@ use `--show-secrets` only when explicitly needed for private credential delivery
 For a frontend-style 24-hour session token, use
 `spatius apps session-tokens create --app-id <id>`. This command intentionally
 returns a secret `sessionToken` on stdout; send it only to the intended private
-destination. It retrieves an existing key through Studio and generates the token
-at the configured Console origin. Read [Studio management](references/studio-management.md)
+destination. With App environment credentials, omit `--app-id` or use the matching
+App ID; otherwise it retrieves an existing key through Studio. It generates the
+token at the configured Console origin. Read [Studio management](references/studio-management.md)
 for key selection, region configuration, and lost-response recovery.
+
+For the App owner's remaining credits, query the balance directly, not the subscription:
+
+```sh
+spatius credits get
+```
+
+If `data.balance.isUnlimited` is true, report unlimited credits; there is no amount.
+Skip low-balance alerts, but retain connection and session-duration limits. Otherwise,
+keep `data.balance.availableCredits` as a signed integer string, even for large or
+negative balances. The server truncates toward zero like Studio, so `"0"` can mean
+a fraction of a credit remains. This is separate from Avatar Creations.
+
+For the App owner's plan and monthly allocation, use:
+
+```sh
+spatius subscription get
+```
+
+Both reads use the environment pair above, or the App ID and API key selected by
+`spatius setup` when neither variable is set. All Apps owned by one account share
+the same subscription and credit balance; Avatar creation enrollment is not required.
+The result's `subscription` contains the current plan, status, entitlements,
+optional billing-period dates, and an optional `scheduledChange`. Keep
+`monthlyCredits` as a decimal string, since it can exceed JavaScript's safe
+integer range. It is the monthly allocation, not a remaining balance;
+connection and session-duration limits apply to realtime sessions, not Video jobs.
+A pending cancellation or downgrade leaves current entitlements unchanged until
+`scheduledChange.effectiveAt`; `cancelRequestedAt` is only the request date.
+Free subscriptions omit billing dates and scheduled changes. Manage purchases
+and subscription changes in Studio. See [recovery](references/recovery.md)
+for failed queries or an endpoint not yet deployed in the intended environment.
 
 For terminal completion setup, read [shell completions](references/completions.md).
 `spatius completion <shell>` emits shell code and rejects `--json`; do not parse

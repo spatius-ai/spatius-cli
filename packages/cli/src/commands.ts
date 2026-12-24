@@ -293,20 +293,42 @@ export const definitions: Definition[] = [
   {
     path: 'apps session-tokens create',
     description:
-      'Generate a 24-hour session token using an owned Studio app key, as in the frontend.',
+      'Generate a 24-hour session token using App environment credentials, or an owned Studio app key when unset.',
     flags: [
-      studioApp,
+      {
+        ...studioApp,
+        description:
+          'App ID; defaults to SPATIUS_APP_ID in App mode, required with Studio login.',
+      },
       {
         flags: '--key-id <key-id>',
         description:
-          'Full keyId from apps keys list; defaults to the first available key.',
+          'Full keyId; must match the environment key in App mode, otherwise selects a Studio key.',
       },
     ],
     output:
       'operationId, appId, keyId, consoleOrigin, expireAt (Unix seconds), modelVersion, and secret sessionToken. Keep stdout private.',
     example: 'spatius apps session-tokens create --app-id app_example',
     run: async (_, v, c) =>
-      c.studio.createSessionToken(str(v, 'appId') ?? '', str(v, 'keyId')),
+      c.studio.createSessionToken(str(v, 'appId'), str(v, 'keyId')),
+  },
+  {
+    path: 'subscription get',
+    description:
+      "Read the App owner's subscription using SPATIUS_APP_ID + SPATIUS_API_KEY, or Studio setup when unset.",
+    output:
+      'subscription with current plan, status, entitlements, and optional billing dates and scheduled change; monthlyCredits is a string allocation, not a remaining balance.',
+    example: 'spatius subscription get',
+    run: async (_, __, c) => c.workflows.getSubscription(),
+  },
+  {
+    path: 'credits get',
+    description:
+      "Read the App owner's remaining credit balance using SPATIUS_APP_ID + SPATIUS_API_KEY, or Studio setup when unset.",
+    output:
+      'balance.isUnlimited and, only for finite balances, balance.availableCredits as a signed integer string. The server truncates toward zero like Studio, so "0" can mean less than one credit.',
+    example: 'spatius credits get',
+    run: async (_, __, c) => c.workflows.getCredits(),
   },
   {
     path: 'assets upload',
@@ -393,7 +415,7 @@ export const definitions: Definition[] = [
   {
     path: 'avatars list',
     description:
-      'List public or custom avatars through Studio login; no app setup required.',
+      'List account custom or public avatars with App environment credentials, or Studio login when unset.',
     output:
       'type, avatars, pagination.nextPageToken, and custom status counts when available.',
     example: 'spatius avatars list --type public --page-size 20',
@@ -401,7 +423,7 @@ export const definitions: Definition[] = [
       ...pages,
       {
         flags: '--type <type>',
-        description: 'Studio avatar collection (default: custom).',
+        description: 'Avatar collection (default: custom).',
         choices: ['public', 'custom'],
         default: 'custom',
       },
@@ -412,7 +434,11 @@ export const definitions: Definition[] = [
       },
     ],
     run: async (_, v, c) =>
-      c.studio.listAvatars({ ...pageOptions(v), type: str(v, 'type') }),
+      c.workflows.usesAppEnvironment
+        ? str(v, 'type') === 'public'
+          ? c.workflows.listPublicAvatars(pageOptions(v))
+          : c.workflows.listCustomAvatars(pageOptions(v))
+        : c.studio.listAvatars({ ...pageOptions(v), type: str(v, 'type') }),
   },
   {
     path: 'videos create',

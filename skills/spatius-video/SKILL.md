@@ -8,9 +8,15 @@ metadata:
 
 # Render an avatar video
 
-Check `spatius auth status` and `spatius schema videos create` before rendering.
-Use the shared skill for Studio login and `spatius setup` if needed. The CLI
-authenticates [Video API](https://docs.spatius.ai/api-reference/video-generation?utm_source=spatius-cli)
+Use an existing permitted avatar ID, or create one with the avatar skill. Read
+`spatius schema videos create` before the workflow. With a complete
+`SPATIUS_APP_ID` + `SPATIUS_API_KEY` environment pair, URL creation, job
+lists/details/waits, resume, and download need no Studio login/setup. Have a secret
+manager inject credentials; never request them in chat. Partial/invalid pairs
+fail without identity fallback. Without either variable, retain Studio/setup.
+Local files still require Studio login for the CLI's temporary uploads, but no
+setup in App mode. Check `spatius auth status` when that user identity is needed.
+The CLI authenticates [Video API](https://docs.spatius.ai/api-reference/video-generation?utm_source=spatius-cli)
 requests with the selected App ID and API key. Access is available by default,
 subject to the account's plan, balance, and restrictions.
 
@@ -45,6 +51,9 @@ Replace the UUID and paths with the actual inputs. Save `operationId` and
 `jobId`. The CLI saves a request UUID and resolved URLs before submission.
 After interruption, use `spatius videos create --resume <operation-id>`;
 do not rerun creation with fresh uploads or a new request UUID.
+Keep the original authentication mode, App, and service environment for resume.
+Local upload preparation also requires its original Studio user. App renders and
+Studio uploads have separate saved scopes; neither switches identity on failure.
 
 ```sh
 spatius videos wait 00000000-0000-4000-8000-000000000001 --timeout 600

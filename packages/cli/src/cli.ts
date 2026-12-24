@@ -40,7 +40,10 @@ const program = buildProgram(
       const auth = new AuthManager({ ...config, signal: controller.signal });
       context = {
         auth,
-        studio: new StudioWorkflows(auth, progress),
+        studio: new StudioWorkflows(auth, progress, {
+          ...config,
+          signal: controller.signal,
+        }),
         workflows: new Workflows({
           ...config,
           auth,

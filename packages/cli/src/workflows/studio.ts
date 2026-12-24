@@ -7,6 +7,12 @@ import {
   type ObjectValue,
 } from '../auth/client.js';
 import { CliError } from '../core/errors.js';
+import { resolveAppCredentials } from '../core/config.js';
+import {
+  SessionTokenClient,
+  type SessionTokenInput,
+} from '../client/session-token.js';
+import type { WorkflowOptions } from './index.js';
 import { identifier, StateStore } from './state.js';
 
 interface Pages {
@@ -83,6 +89,10 @@ export class StudioWorkflows {
   constructor(
     private readonly auth: AuthManager,
     private readonly progress: (event: unknown) => void = () => {},
+    private readonly options?: Pick<
+      WorkflowOptions,
+      'appCredentials' | 'consoleOrigin' | 'fetch' | 'signal'
+    >,
   ) {}
 
   async getApp(id: string) {
@@ -207,22 +217,21 @@ export class StudioWorkflows {
     return this.create('studio-key', options);
   }
 
-  async createSessionToken(id: string, fingerprint?: string) {
-    appId(id);
+  async createSessionToken(id?: string, fingerprint?: string) {
+    const environment = resolveAppCredentials(this.options?.appCredentials);
+    if (environment) {
+      if (id !== undefined && id !== environment.appId)
+        argument('--app-id must match SPATIUS_APP_ID in App mode.');
+      id = environment.appId;
+    } else id = appId(id ?? '');
     if (fingerprint !== undefined && !/^[0-9a-f]{64}$/.test(fingerprint))
       argument('Use the full keyId returned by apps keys list.');
-    return this.auth.withStudioSession(async (session) => {
-      const key = await this.findKey(session, id, fingerprint);
-      if (!key)
-        throw new CliError(
-          'APP_KEY_UNAVAILABLE',
-          'No matching API key is available for this app.',
-          {
-            recovery:
-              'Run spatius apps keys list --app-id <APP_ID>. Create a key explicitly if the app has none; session-token generation never creates a key.',
-          },
-        );
-      const secret = string(key, 'apiKey');
+    const issue = async (
+      secret: string,
+      store: StateStore,
+      consoleOrigin: string,
+      create: (input: SessionTokenInput) => Promise<string>,
+    ) => {
       const operationId = randomUUID();
       const input = {
         expireAt: Math.floor(Date.now() / 1000) + 24 * 3600,
@@ -231,7 +240,7 @@ export class StudioWorkflows {
       const metadata = {
         appId: id,
         keyId: keyId(secret),
-        consoleOrigin: session.consoleOrigin,
+        consoleOrigin,
         ...input,
       };
       const journal = {
@@ -241,10 +250,6 @@ export class StudioWorkflows {
         input: metadata,
         state: 'submitting',
       };
-      const store = new StateStore(
-        this.auth.stateDirectory(),
-        session.profileKey,
-      );
       await store.write(operationId, journal);
       this.progress({
         event: 'operation_saved',
@@ -252,7 +257,7 @@ export class StudioWorkflows {
         type: 'session-token',
       });
       try {
-        const sessionToken = await session.createSessionToken(secret, input);
+        const sessionToken = await create(input);
         journal.state = 'accepted';
         await store.write(operationId, journal);
         return { operationId, ...metadata, sessionToken };
@@ -284,6 +289,43 @@ export class StudioWorkflows {
           },
         );
       }
+    };
+    if (environment) {
+      if (
+        fingerprint !== undefined &&
+        fingerprint !== keyId(environment.apiKey)
+      )
+        throw new CliError(
+          'APP_KEY_UNAVAILABLE',
+          '--key-id does not match SPATIUS_API_KEY. No other key was attempted.',
+        );
+      const { consoleOrigin, fetch, signal } = this.options!;
+      const client = new SessionTokenClient(consoleOrigin, fetch, signal);
+      return issue(
+        environment.apiKey,
+        StateStore.forApp(this.auth.stateDirectory(), consoleOrigin, id),
+        consoleOrigin,
+        (input) => client.create(environment.apiKey, input),
+      );
+    }
+    return this.auth.withStudioSession(async (session) => {
+      const key = await this.findKey(session, id, fingerprint);
+      if (!key)
+        throw new CliError(
+          'APP_KEY_UNAVAILABLE',
+          'No matching API key is available for this app.',
+          {
+            recovery:
+              'Run spatius apps keys list --app-id <APP_ID>. Create a key explicitly if the app has none; session-token generation never creates a key.',
+          },
+        );
+      const secret = string(key, 'apiKey');
+      return issue(
+        secret,
+        new StateStore(this.auth.stateDirectory(), session.profileKey),
+        session.consoleOrigin,
+        (input) => session.createSessionToken(secret, input),
+      );
     });
   }
 
