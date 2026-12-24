@@ -2,7 +2,7 @@
 
 ## Interactive installation
 
-Run `npx @spatius/cli@beta install` in a local terminal with Node.js 22+, npm,
+Run `npx @spatius/cli install` in a local terminal with Node.js 22+, npm,
 and npx. The wizard defaults to installing the global CLI and all three
 bundled skills, then offers Studio login and automatic app/key setup. Each
 component can be skipped, including when rerunning after partial completion.
@@ -16,7 +16,7 @@ or cancelled. Its installed files do not depend on keeping the npx cache.
 
 `install` uses human-readable output and requires interactive stdin/stdout
 outside CI. `--json` is rejected. Help and `spatius schema install` work without
-a terminal or Studio login. Scripts should use `npm install -g @spatius/cli@beta`,
+a terminal or Studio login. Scripts should use `npm install -g @spatius/cli`,
 `npx skills add spatius-ai/spatius-cli --skill spatius-shared spatius-avatar spatius-video`,
 `spatius auth login`, and `spatius setup` separately.
 
@@ -61,9 +61,6 @@ Credential-bearing API requests reject redirects; the browser URL must match
 the configured web origin and the exact authorization request path.
 
 ### App authentication
-
-App credential mode, `spatius subscription get`, and `spatius credits get` are
-currently available in `@spatius/cli@beta`.
 
 Inject `SPATIUS_APP_ID` and `SPATIUS_API_KEY` together through your CI secret
 manager or private shell environment. Do not put the key in command arguments,

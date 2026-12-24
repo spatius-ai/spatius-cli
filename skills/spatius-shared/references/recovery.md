@@ -77,7 +77,7 @@ tokens. Never claim that logout has remotely revoked every credential.
 
 ## Interactive installation
 
-`npx @spatius/cli@beta install` is for a user in a local terminal. For
+`npx @spatius/cli install` is for a user in a local terminal. For
 `INTERACTIVE_REQUIRED` or an `install --json` rejection, use the separate npm,
 skills, authentication, and setup commands rather than retrying prompts in CI.
 
