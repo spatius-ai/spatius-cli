@@ -1033,28 +1033,13 @@ export class Workflows {
       },
     );
   }
-  async listCustomAvatars(options: ListOptions = {}) {
-    const params = new URLSearchParams(
-      this.query({
-        ...options,
-        pageSize: options.pageSize ?? 20,
-        statuses: undefined,
-      }),
-    );
-    for (const status of options.statuses ?? []) {
-      if (!['success', 'generating', 'failure'].includes(status))
-        throw new CliError(
-          'INVALID_ARGUMENT',
-          '--status accepts success,generating,failure.',
-          { exitCode: 2 },
-        );
-      params.append('statuses', `CUSTOM_AVATAR_STATUS_${status.toUpperCase()}`);
-    }
+  async listCompletedAvatars(options: ListOptions = {}) {
     const response = await this.consoleRequest<{
       avatars?: Record<string, unknown>[];
       pagination?: { nextPageToken?: string };
-      counts?: Record<string, number>;
-    }>(`/custom-avatars?${params}`);
+    }>(
+      `/avatars${this.query({ ...options, pageSize: options.pageSize ?? 20 })}`,
+    );
     const isObject = (value: unknown) =>
       value !== null && typeof value === 'object' && !Array.isArray(value);
     if (
@@ -1064,55 +1049,19 @@ export class Workflows {
           !response.avatars.every(isObject))) ||
       (response.pagination !== undefined && !isObject(response.pagination)) ||
       (response.pagination?.nextPageToken !== undefined &&
-        typeof response.pagination.nextPageToken !== 'string') ||
-      (response.counts !== undefined && !isObject(response.counts))
+        typeof response.pagination.nextPageToken !== 'string')
     )
       throw new CliError(
         'INVALID_RESPONSE',
-        'The service returned an invalid custom avatar page.',
+        'The service returned an invalid completed avatar page.',
       );
-    const counts = Object.fromEntries(
-      ['all', 'success', 'generating', 'failure'].map((key) => {
-        const value = response.counts?.[key] ?? 0;
-        if (!Number.isInteger(value) || value < 0)
-          throw new CliError(
-            'INVALID_RESPONSE',
-            'The service returned invalid custom avatar counts.',
-          );
-        return [key, value];
-      }),
-    );
     return {
-      type: 'custom',
-      avatars: (response.avatars ?? []).map((avatar) => {
-        if (avatar.progress === undefined) return avatar;
-        if (!isObject(avatar.progress))
-          throw new CliError(
-            'INVALID_RESPONSE',
-            'The service returned invalid custom avatar progress.',
-          );
-        return {
-          ...avatar,
-          progress: {
-            totalSteps: 0,
-            currentStep: 0,
-            currentStage: '',
-            percentage: 0,
-            ...avatar.progress,
-          },
-        };
-      }),
+      type: 'completed',
+      avatars: response.avatars ?? [],
       pagination: { nextPageToken: response.pagination?.nextPageToken ?? '' },
-      counts,
     };
   }
   async listPublicAvatars(options: ListOptions = {}) {
-    if (options.statuses !== undefined)
-      throw new CliError(
-        'INVALID_ARGUMENT',
-        '--status is only supported for custom avatars.',
-        { exitCode: 2 },
-      );
     const response = await this.consoleRequest<{
       publicAvatars?: unknown;
       pagination?: { nextPageToken?: unknown };

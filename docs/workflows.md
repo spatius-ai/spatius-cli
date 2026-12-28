@@ -49,12 +49,12 @@ The Studio API and browser approval page have separate origins. Environment
 settings are optional for production; configure both origins explicitly when
 using a development or staging Studio deployment.
 
-| Environment variable     | Default                         | Purpose                                                                   |
-| ------------------------ | ------------------------------- | ------------------------------------------------------------------------- |
-| `SPATIUS_STUDIO_URL`     | `https://api.studio.spatius.ai` | Login/token, identity, app/key management, and public/custom avatar lists |
-| `SPATIUS_STUDIO_WEB_URL` | `https://app.spatius.ai`        | Expected browser approval origin                                          |
-| `SPATIUS_CONSOLE_URL`    | `https://console.spatius.ai`    | Console Open APIs and frontend-style session-token issuance               |
-| `SPATIUS_MEDIA_URL`      | `https://cli-media.spatius.ai`  | Temporary uploads and input links                                         |
+| Environment variable     | Default                         | Purpose                                                            |
+| ------------------------ | ------------------------------- | ------------------------------------------------------------------ |
+| `SPATIUS_STUDIO_URL`     | `https://api.studio.spatius.ai` | Login/token, identity, app/key management, and public avatar lists |
+| `SPATIUS_STUDIO_WEB_URL` | `https://app.spatius.ai`        | Expected browser approval origin                                   |
+| `SPATIUS_CONSOLE_URL`    | `https://console.spatius.ai`    | Console Open APIs and frontend-style session-token issuance        |
+| `SPATIUS_MEDIA_URL`      | `https://cli-media.spatius.ai`  | Temporary uploads and input links                                  |
 
 The web origin must match the Studio backend's configured frontend URL.
 Credential-bearing API requests reject redirects; the browser URL must match
@@ -70,8 +70,8 @@ repository configuration, shell history, or diagnostics. With both variables set
 spatius subscription get
 spatius credits get
 spatius avatars list --type public --page-size 20
-spatius avatars list --type custom --page-size 20
-spatius avatars list --status generating,failure --page-size 20
+spatius avatars list --page-size 20
+spatius avatars jobs list --status processing,failed
 spatius avatars create --image https://example.com/portrait.png
 spatius videos create --avatar-id 00000000-0000-4000-8000-000000000001 --audio https://example.com/speech.wav
 spatius apps session-tokens create
@@ -89,12 +89,9 @@ There is no API-key flag. Invalid or mismatched Open API pairs fail at the serve
 switching to a saved key, Studio identity, or the old public-list endpoint.
 Environment credentials are never saved or included in CLI results.
 
-With neither variable set, subscription and balance queries use the App credentials
-selected during Studio setup. Public/custom lists retain their Studio endpoints.
-With the pair, custom discovery (also the default `avatars list`) uses
-`GET /v1/open/custom-avatars`. Resources belong to the account resolved from the
-App owner, not the App or key creator: valid Apps of the same account share the
-visible Studio and Open API avatars. No client-side per-App filtering is applied.
+With neither variable set, subscription, balance, and completed avatar queries use
+App credentials selected during Studio setup. Public avatar listing uses Studio
+login in that case. With the environment pair, both collections use Console.
 App/key management still uses Studio login. No new interactive Bearer mode is enabled.
 
 Local files still upload through the CLI's Media Worker using Studio login;
@@ -113,7 +110,7 @@ Avatar submissions still have no automatic replay after an uncertain response;
 video retries preserve the original request ID and exact input URLs.
 
 The default production Console provides `GET /v1/open/subscription`, `GET /v1/open/credits`,
-`GET /v1/open/public-avatars`, and `GET /v1/open/custom-avatars`. If you set
+`GET /v1/open/public-avatars`, and `GET /v1/open/avatars`. If you set
 `SPATIUS_CONSOLE_URL`, confirm that deployment provides them too. A 404 is
 an endpoint/environment failure, not an empty catalogue, a Free subscription, or a zero balance.
 On 401, check the pair belongs to the same active App in that environment;
@@ -158,9 +155,9 @@ Progress is also written to stderr. Help and version are plain text.
 ## Studio management and avatar discovery
 
 App/key management uses Studio login only; it needs neither app setup nor Open API
-enablement. Without App environment credentials, public/custom listing also uses Studio.
-These match the Studio frontend's `/v1/apps`, app `/api-keys`,
-`/v2/console/public-avatars`, and `/v2/console/custom-avatars` routes.
+enablement. Without App environment credentials, public listing also uses Studio.
+These match the Studio frontend's `/v1/apps`, app `/api-keys`, and
+`/v2/console/public-avatars` routes. Completed avatars require Open API access.
 
 ```sh
 spatius apps list
@@ -169,7 +166,7 @@ spatius apps get app_example
 spatius apps keys create --app-id app_example
 spatius apps keys list --app-id app_example --page-size 20
 spatius avatars list --type public --page-size 20
-spatius avatars list --type custom --status success,generating --page-size 20
+spatius avatars list --type completed --page-size 20
 ```
 
 Substitute an actual app ID. App creation and key creation are separate and do
@@ -196,35 +193,16 @@ fingerprint. An uncertain or rejected operation is never resubmitted. On
 a new creation. Names are not unique. `setup --retry-uncertain` does not apply
 to these operations. Journals contain key fingerprints, never raw keys.
 
-`avatars list` defaults to the complete `custom`
-collection instead of the completed-only Open API account list. It returns `type`, `avatars`,
-pagination, and custom `counts` when available. Custom listings include pending
-and failed applications, completed avatars, and (in App mode) Open jobs that have
-not yet created an application. Filters are `success`, `generating`, and `failure`.
-Public listings use `--type public` and reject status filters. Public items use
-`id`; successful custom items supply `avatarId` for rendering. A custom display
-`id` or `applyId` can identify a pending application and must not be treated as
-a renderable avatar ID. Listing does not grant render permission.
-`avatars get`, avatar creation/jobs, and video commands continue using Open APIs.
+`avatars list` (or `--type completed`) calls `GET /v1/open/avatars` for completed
+avatars on the App owner's account. `--type public` lists the public catalogue.
+Both return `type`, `avatars`, and `pagination.nextPageToken`. Use the item's `id`
+for avatar details. Listing does not grant render permission. Start from page one
+when changing collections, credentials, or filters. Discard old list tokens.
 
-App custom output preserves status enums, `applyStatus`, stages, failure codes/reasons,
-model and available `progress` (`totalSteps`, `currentStep`, `currentStage`, `percentage`).
-Missing protobuf counts/progress scalars use zero/empty defaults; preprocessing
-jobs without a `progress` object do not gain a fabricated percentage.
-`counts.all/success/generating/failure` are account-wide visible totals, independent
-of the filter and page. The CLI retains its existing pagination output,
-`pagination.nextPageToken`, without exposing the server's filtered `totalCount`.
-
-Custom App pagination is live offset pagination, not a snapshot. New records,
-deletion or state transitions may move items between pages. Pass the returned
-token unchanged; do not decode it or mix it with Studio, public, completed-avatar,
-or job-list tokens. Restart from page one when changing filters or authentication
-mode; refresh from page one after changes rather than retaining tokens as sync
-cursors. Display `id` may change from job to application to avatar; retain `jobId`
-and use `avatars jobs get/wait` to track a creation across those transitions.
-An App 400 requires checking filters/token; 401 requires checking the credential
-pair, 403 requires account policy/access, and 404 may mean the endpoint is not
-deployed. None triggers a Studio fallback. Transient reads use bounded retries.
+The CLI rejects `--type custom` and `avatars list --status` before sending a
+request (exit 2). The list no longer includes applications, progress, or status
+counts. For creation jobs, use `spatius avatars jobs list --status queued,processing,failed`
+or track a known `jobId` with `avatars jobs get` or `avatars jobs wait`.
 
 ## Generate a session token
 

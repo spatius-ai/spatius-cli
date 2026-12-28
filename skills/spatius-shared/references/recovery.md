@@ -29,7 +29,8 @@ or `apps keys create`, follow [Studio management recovery](studio-management.md)
 These saved operations use their own `--resume`; `setup --retry-uncertain` does
 not reconcile them. A deleted selected app/key requires intentional setup before
 rendering again. Studio management needs only Studio login.
-Public/custom listing uses Studio when neither App environment variable is set.
+Without App environment credentials, public avatars require Studio login and
+completed avatars require the App credentials selected during setup.
 
 For `SESSION_TOKEN_FAILED` from `apps session-tokens create`, check the Console
 region and selected app key. An uncertain issuance may have succeeded; retain
@@ -37,15 +38,14 @@ the operation ID and `expireAt`, and generate again only intentionally. Session
 tokens are not saved and cannot be recovered or resumed. See
 [session-token guidance](studio-management.md#session-tokens).
 
-For environment App operations (credits, subscription, and public/custom-avatar queries, URL creation,
+For environment App operations (credits, subscription, and public and completed avatar queries, URL creation,
 details, jobs, waits, download-link lookup, and session-token issuance),
 `INVALID_CONFIG` requires setting valid non-empty `SPATIUS_APP_ID` and
 `SPATIUS_API_KEY` together, or intentionally unsetting both to return to the
 existing Studio flow. Never fill a missing value from saved setup credentials.
 On 401, verify the pair belongs to the same active App and Console environment;
-do not run login/setup or switch identities to retry. On custom-list 400, check
-filters and restart pagination; never replace its token with a Studio or job-list
-token. On 403, check account policy/access; on 404, check endpoint deployment.
+do not run login/setup or switch identities to retry. On 403, check account
+policy/access; on 404, check endpoint deployment.
 Keys must stay in private environment injection, not CLI flags.
 Local uploads intentionally still require Studio login, not App setup. Upload
 records remain tied to their original Studio user. App creation records use the

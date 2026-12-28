@@ -47,7 +47,7 @@ files. A complete non-empty pair selects App identity without login/setup and
 sends only `X-App-ID` and `X-API-Key` to Console. Partial, empty, or malformed
 values fail before requests; invalid pairs and service failures never fall back
 to Studio, saved setup keys, or another endpoint. The CLI never saves these values.
-This covers credits, subscription, and public/custom-avatar queries, URL-based avatar/video creation,
+This covers credits, subscription, and public and completed avatar queries, URL-based avatar/video creation,
 avatar details, job lists/details/waits, creation resume, and download-link lookup.
 Session-token issuance also uses the environment key without Studio, but sends
 only `X-API-Key` as required by its existing Console endpoint. Backend permissions

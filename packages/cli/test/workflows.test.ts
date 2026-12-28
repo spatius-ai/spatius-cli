@@ -270,7 +270,7 @@ describe('public avatar App reads', () => {
   }, 15_000);
 });
 
-describe('custom avatar App reads', () => {
+describe('completed avatar App reads', () => {
   function client(response: unknown) {
     return new Workflows({
       auth,
@@ -281,74 +281,13 @@ describe('custom avatar App reads', () => {
     });
   }
 
-  it('fills omitted protobuf defaults without inventing preprocessing progress', async () => {
-    expect(await client({}).listCustomAvatars()).toEqual({
-      type: 'custom',
+  it('normalizes an omitted empty page', async () => {
+    expect(await client({}).listCompletedAvatars()).toEqual({
+      type: 'completed',
       avatars: [],
       pagination: { nextPageToken: '' },
-      counts: { all: 0, success: 0, generating: 0, failure: 0 },
     });
-    const avatars = [
-      { id: ID, jobId: ID, currentStage: 'queued' },
-      {
-        id: 'studio-apply',
-        applyId: 'studio-apply',
-        progress: { totalSteps: 8 },
-      },
-    ];
-    expect(
-      await client({
-        avatars,
-        counts: { all: 2, generating: 2 },
-      }).listCustomAvatars(),
-    ).toEqual({
-      type: 'custom',
-      avatars: [
-        avatars[0],
-        {
-          ...avatars[1],
-          progress: {
-            totalSteps: 8,
-            currentStep: 0,
-            currentStage: '',
-            percentage: 0,
-          },
-        },
-      ],
-      pagination: { nextPageToken: '' },
-      counts: { all: 2, success: 0, generating: 2, failure: 0 },
-    });
-    expect(await readdir(directory)).toEqual([]);
   });
-
-  it.each([
-    ['success', 'CUSTOM_AVATAR_STATUS_SUCCESS'],
-    ['generating', 'CUSTOM_AVATAR_STATUS_GENERATING'],
-    ['failure', 'CUSTOM_AVATAR_STATUS_FAILURE'],
-  ])(
-    'translates the %s filter and preserves server counts rather than counting this page',
-    async (status, expectedStatus) => {
-      const flow = new Workflows({
-        auth,
-        consoleOrigin,
-        mediaOrigin,
-        appCredentials: { appId: 'app_environment', apiKey: 'synthetic-key' },
-        fetch: async (input) => {
-          const url = new URL(String(input));
-          expect(url.pathname).toBe('/v1/open/custom-avatars');
-          expect(url.searchParams.getAll('statuses')).toEqual([expectedStatus]);
-          return json({
-            avatars: [],
-            counts: { all: 11, success: 6, generating: 3, failure: 2 },
-            pagination: { totalCount: 2 },
-          });
-        },
-      });
-      expect(
-        (await flow.listCustomAvatars({ statuses: [status] })).counts,
-      ).toEqual({ all: 11, success: 6, generating: 3, failure: 2 });
-    },
-  );
 
   it.each([
     null,
@@ -357,13 +296,12 @@ describe('custom avatar App reads', () => {
     { avatars: [null] },
     { pagination: null },
     { pagination: { nextPageToken: 3 } },
-    { counts: [] },
-    { counts: { all: -1 } },
-    { avatars: [{ progress: false }] },
   ])('rejects malformed responses: %j', async (response) => {
-    await expect(client(response).listCustomAvatars()).rejects.toMatchObject({
-      code: 'INVALID_RESPONSE',
-    });
+    await expect(client(response).listCompletedAvatars()).rejects.toMatchObject(
+      {
+        code: 'INVALID_RESPONSE',
+      },
+    );
   });
 });
 
