@@ -715,43 +715,7 @@ it('uses environment App credentials for API operations without Studio login or 
     name: 'Public presenter',
     avatarModel: 'prism',
   };
-  const customAvatars = [
-    {
-      id: avatarJobId,
-      jobId: avatarJobId,
-      status: 'CUSTOM_AVATAR_STATUS_GENERATING',
-      currentStage: 'preprocessing',
-    },
-    {
-      id: 'studio-apply',
-      applyId: 'studio-apply',
-      status: 'CUSTOM_AVATAR_STATUS_GENERATING',
-      applyStatus: 'AVATAR_APPLY_STATUS_TRAINING_MODEL',
-      progress: {
-        totalSteps: 8,
-        currentStep: 3,
-        currentStage: 'training',
-        percentage: 37,
-      },
-    },
-    {
-      id: failedJobId,
-      jobId: failedJobId,
-      status: 'CUSTOM_AVATAR_STATUS_FAILURE',
-      failureCode: 'invalid_image',
-      failureReason: 'Choose a clear portrait.',
-    },
-    {
-      id: avatarId,
-      avatarId,
-      name: 'Studio-created presenter',
-      status: 'CUSTOM_AVATAR_STATUS_SUCCESS',
-      avatarModel: 'spectrum',
-      coverUrl: 'https://assets.example.test/cover.png',
-    },
-  ];
   const credits = { balance: { isUnlimited: false, availableCredits: '6500' } };
-  const customCounts = { all: 9, success: 4, generating: 3, failure: 2 };
   const cursor = 'opaque+/= next';
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
@@ -770,18 +734,12 @@ it('uses environment App credentials for API operations without Studio login or 
       if (url.pathname === '/v1/console/session-tokens')
         data = { sessionToken: 'synthetic-environment-session-token' };
       else if (url.pathname === '/v1/open/credits') data = credits;
-      else if (url.pathname === '/v1/open/custom-avatars')
+      else if (url.pathname === '/v1/open/avatars' && request.method === 'GET')
         data = url.searchParams.has('pagination.pageToken')
-          ? { counts: { ...customCounts, all: 10, success: 5 }, pagination: {} }
+          ? { pagination: {} }
           : {
-              avatars: url.searchParams.has('statuses')
-                ? customAvatars.slice(1, 3)
-                : customAvatars,
-              counts: customCounts,
-              pagination: {
-                totalCount: url.searchParams.has('statuses') ? 5 : 9,
-                nextPageToken: cursor,
-              },
+              avatars: [{ id: avatarId }],
+              pagination: { totalCount: 1, nextPageToken: cursor },
             };
       else if (
         request.method === 'POST' &&
@@ -839,23 +797,19 @@ it('uses environment App credentials for API operations without Studio login or 
                       ],
                     },
                   }
-                : url.pathname === '/v2/console/custom-avatars'
-                  ? { avatars: [{ avatarId }], pagination: {} }
-                  : {
-                      publicAvatars: url.searchParams.has(
+                : {
+                    publicAvatars: url.searchParams.has('pagination.pageToken')
+                      ? []
+                      : [avatar],
+                    pagination: {
+                      nextPageToken: url.searchParams.has(
                         'pagination.pageToken',
                       )
-                        ? []
-                        : [avatar],
-                      pagination: {
-                        nextPageToken: url.searchParams.has(
-                          'pagination.pageToken',
-                        )
-                          ? ''
-                          : cursor,
-                        totalCount: 1,
-                      },
+                        ? ''
+                        : cursor,
+                      totalCount: 1,
                     },
+                  },
       ),
     );
   });
@@ -914,7 +868,6 @@ it('uses environment App credentials for API operations without Studio login or 
   const subscriptionArgs = ['subscription', 'get'];
   const creditsArgs = ['credits', 'get'];
   const publicArgs = ['avatars', 'list', '--type', 'public'];
-  const customArgs = ['avatars', 'list', '--type', 'custom'];
   try {
     const first = await run(subscriptionArgs);
     expect(first.code).toBe(0);
@@ -964,65 +917,36 @@ it('uses environment App credentials for API operations without Studio login or 
       ),
     ).toBe(true);
 
-    // Both explicit and default custom discovery work with no Studio profile.
-    for (const args of [customArgs, ['avatars', 'list']]) {
-      const custom = await run(args);
-      expect(custom.code).toBe(0);
-      expect(JSON.parse(custom.stdout).data).toEqual({
-        type: 'custom',
-        avatars: customAvatars,
-        pagination: { nextPageToken: cursor },
-        counts: customCounts,
-      });
-      expect(requests.at(-1)).toEqual({
-        path: '/v1/open/custom-avatars?pagination.pageSize=20',
-        app: 'app_environment',
-        key: envKey,
-        bearer: undefined,
-      });
-    }
-    const filtered = await run([
-      ...customArgs,
-      '--status',
-      'generating,failure',
-      '--page-size',
-      '2',
-    ]);
-    expect(JSON.parse(filtered.stdout).data).toEqual({
-      type: 'custom',
-      avatars: customAvatars.slice(1, 3),
+    const completed = await run(['avatars', 'list']);
+    expect(JSON.parse(completed.stdout).data).toEqual({
+      type: 'completed',
+      avatars: [{ id: avatarId }],
       pagination: { nextPageToken: cursor },
-      counts: customCounts,
     });
-    const filteredQuery = new URL(requests.at(-1)!.path, origin).searchParams;
-    expect(filteredQuery.getAll('statuses')).toEqual([
-      'CUSTOM_AVATAR_STATUS_GENERATING',
-      'CUSTOM_AVATAR_STATUS_FAILURE',
-    ]);
-    expect(filteredQuery.get('pagination.pageSize')).toBe('2');
-    // The next response is live, not a snapshot or a client-side merged page.
-    const customLast = await run([
-      ...customArgs,
+    expect(requests.at(-1)).toEqual({
+      path: '/v1/open/avatars?pagination.pageSize=20',
+      app: 'app_environment',
+      key: envKey,
+      bearer: undefined,
+    });
+    const next = await run([
+      'avatars',
+      'list',
+      '--type',
+      'completed',
       '--page-token',
       cursor,
-      '--page-size',
-      '2',
-      '--status',
-      'generating,failure',
     ]);
-    expect(JSON.parse(customLast.stdout).data).toEqual({
-      type: 'custom',
+    expect(JSON.parse(next.stdout).data).toEqual({
+      type: 'completed',
       avatars: [],
       pagination: { nextPageToken: '' },
-      counts: { all: 10, success: 5, generating: 3, failure: 2 },
     });
-    const nextQuery = new URL(requests.at(-1)!.path, origin).searchParams;
-    expect(nextQuery.get('pagination.pageToken')).toBe(cursor);
-    expect(nextQuery.get('pagination.pageSize')).toBe('2');
-    expect(nextQuery.getAll('statuses')).toEqual([
-      'CUSTOM_AVATAR_STATUS_GENERATING',
-      'CUSTOM_AVATAR_STATUS_FAILURE',
-    ]);
+    expect(
+      new URL(requests.at(-1)!.path, origin).searchParams.get(
+        'pagination.pageToken',
+      ),
+    ).toBe(cursor);
 
     const operationsStart = requests.length;
     const avatarResult = await run([
@@ -1157,7 +1081,6 @@ it('uses environment App credentials for API operations without Studio login or 
       subscriptionArgs,
       creditsArgs,
       publicArgs,
-      customArgs,
       ['avatars', 'list'],
       ['videos', 'get', videoJobId],
       tokenArgs,
@@ -1252,36 +1175,28 @@ it('uses environment App credentials for API operations without Studio login or 
     }
     expect(await storage.read()).toEqual(saved);
     for (const flags of [
-      ['--status', 'processing'],
-      ['--status', 'success,'],
+      ['--type', 'custom'],
+      ['--status', 'generating,failure'],
       ['--page-size', '0'],
       ['--page-size', '101'],
       ['--page-size', '1.5'],
     ]) {
       const count = requests.length;
-      expect((await run([...customArgs, ...flags])).code).toBe(2);
+      expect((await run(['avatars', 'list', ...flags])).code).toBe(2);
       expect(requests).toHaveLength(count);
     }
-    const customStart = requests.length;
-    const custom = await run(customArgs, {});
-    expect(JSON.parse(custom.stdout).data).toEqual({
-      type: 'custom',
-      avatars: [{ avatarId }],
-      pagination: { nextPageToken: '' },
+    const savedPage = await run(['avatars', 'list'], {});
+    expect(JSON.parse(savedPage.stdout).data).toEqual({
+      type: 'completed',
+      avatars: [{ id: avatarId }],
+      pagination: { nextPageToken: cursor },
     });
-    expect(
-      requests
-        .slice(customStart)
-        .every(
-          (request) =>
-            !request.app &&
-            !request.key &&
-            request.bearer === `Bearer ${secrets[0]}`,
-        ),
-    ).toBe(true);
-    expect(requests.at(-1)!.path).toBe(
-      '/v2/console/custom-avatars?pagination.pageSize=20',
-    );
+    expect(requests.at(-1)).toEqual({
+      path: '/v1/open/avatars?pagination.pageSize=20',
+      app: 'app_saved',
+      key: 'synthetic-saved-key',
+      bearer: undefined,
+    });
     const legacy = await run(publicArgs, {});
     expect(legacy.code).toBe(0);
     expect(requests.at(-1)!.path).toBe(

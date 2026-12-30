@@ -172,40 +172,17 @@ export class StudioWorkflows {
     });
   }
 
-  async listAvatars(
-    options: Pages & { type?: string; statuses?: string[] } = {},
-  ) {
-    const type = options.type ?? 'custom';
-    if (type !== 'custom' && type !== 'public')
-      argument('--type must be public or custom.');
+  async listPublicAvatars(options: Pages = {}) {
     const params = query(options);
-    if (options.statuses !== undefined) {
-      if (type !== 'custom')
-        argument('--status is only supported for custom avatars.');
-      for (const status of options.statuses) {
-        if (!['success', 'generating', 'failure'].includes(status))
-          argument('--status accepts success,generating,failure.');
-        params.append(
-          'statuses',
-          `CUSTOM_AVATAR_STATUS_${status.toUpperCase()}`,
-        );
-      }
-    }
     return this.auth.withStudioSession(async (session) => {
       const response = await session.request(
-        `/v2/console/${type}-avatars?${params}`,
+        `/v2/console/public-avatars?${params}`,
       );
-      const result = page(
-        response,
-        type === 'public' ? 'publicAvatars' : 'avatars',
-      );
+      const result = page(response, 'publicAvatars');
       return {
-        type,
+        type: 'public',
         avatars: result.items,
         pagination: result.pagination,
-        ...(type === 'custom' && response.counts !== undefined
-          ? { counts: object(response.counts) }
-          : {}),
       };
     });
   }

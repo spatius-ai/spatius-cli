@@ -602,48 +602,18 @@ describe('Studio management commands', () => {
     },
   );
 
-  it('lists public and custom Studio avatars with status arrays and pagination', async () => {
+  it('lists public Studio avatars with pagination', async () => {
     const f = await fixture((url) => {
-      if (url.pathname === '/v2/console/public-avatars')
-        return json({
-          publicAvatars: [{ id: 'public-id', name: 'Presenter' }],
-          pagination: { nextPageToken: 'public-next' },
-        });
-      expect(url.pathname).toBe('/v2/console/custom-avatars');
-      expect(url.searchParams.getAll('statuses')).toEqual([
-        'CUSTOM_AVATAR_STATUS_SUCCESS',
-        'CUSTOM_AVATAR_STATUS_GENERATING',
-      ]);
-      expect(url.searchParams.get('pagination.pageToken')).toBe('custom-next');
+      expect(url.pathname).toBe('/v2/console/public-avatars');
       return json({
-        avatars: [
-          {
-            id: 'apply-id',
-            applyId: 'apply-id',
-            status: 'CUSTOM_AVATAR_STATUS_GENERATING',
-          },
-        ],
-        counts: { all: 4, generating: 1 },
+        publicAvatars: [{ id: 'public-id', name: 'Presenter' }],
+        pagination: { nextPageToken: 'public-next' },
       });
     });
     expect(await f.run(['avatars', 'list', '--type', 'public'])).toEqual({
       type: 'public',
       avatars: [{ id: 'public-id', name: 'Presenter' }],
       pagination: { nextPageToken: 'public-next' },
-    });
-    expect(
-      await f.run([
-        'avatars',
-        'list',
-        '--status',
-        'success,generating',
-        '--page-token',
-        'custom-next',
-      ]),
-    ).toMatchObject({
-      type: 'custom',
-      avatars: [{ applyId: 'apply-id' }],
-      counts: { all: 4, generating: 1 },
     });
   });
 
@@ -670,10 +640,8 @@ describe('Studio management commands', () => {
     ['apps', 'keys', 'list'],
     ['apps', 'get', '..'],
     ['apps', 'keys', 'delete', secret, '--app-id', appId],
-    ['avatars', 'list', '--page-size', '1.5'],
-    ['avatars', 'list', '--page-size', '101'],
-    ['avatars', 'list', '--status', 'succeeded'],
-    ['avatars', 'list', '--type', 'public', '--status', 'success'],
+    ['avatars', 'list', '--type', 'public', '--page-size', '1.5'],
+    ['avatars', 'list', '--type', 'public', '--page-size', '101'],
     ['apps', 'create', '--name', 'Demo', '--resume', userId],
   ])('rejects invalid input before authentication: %j', async (...args) => {
     const f = await fixture(() => {
@@ -691,13 +659,13 @@ describe('Studio management commands', () => {
     const f = await fixture(() =>
       json(malformed ? { pagination: { nextPageToken: 3 } } : {}),
     );
-    expect(await f.studio.listAvatars()).toEqual({
-      type: 'custom',
+    expect(await f.studio.listPublicAvatars()).toEqual({
+      type: 'public',
       avatars: [],
       pagination: { nextPageToken: '' },
     });
     malformed = true;
-    await expect(f.studio.listAvatars()).rejects.toMatchObject({
+    await expect(f.studio.listPublicAvatars()).rejects.toMatchObject({
       code: 'STUDIO_INVALID_RESPONSE',
     });
   });

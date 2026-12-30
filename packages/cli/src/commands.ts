@@ -87,7 +87,6 @@ function pageOptions(v: Values) {
   return {
     pageSize: num(v, 'pageSize'),
     pageToken: str(v, 'pageToken'),
-    statuses: str(v, 'status')?.split(','),
   };
 }
 function settings(v: Values): VideoSettings {
@@ -415,30 +414,24 @@ export const definitions: Definition[] = [
   {
     path: 'avatars list',
     description:
-      'List account custom or public avatars with App environment credentials, or Studio login when unset.',
-    output:
-      'type, avatars, pagination.nextPageToken, and custom status counts when available.',
-    example: 'spatius avatars list --type public --page-size 20',
+      'List completed account avatars or public avatars. Use avatars jobs list for creation status.',
+    output: 'type, avatars, pagination.nextPageToken.',
+    example: 'spatius avatars list --page-size 20',
     flags: [
       ...pages,
       {
         flags: '--type <type>',
-        description: 'Avatar collection (default: custom).',
-        choices: ['public', 'custom'],
-        default: 'custom',
-      },
-      {
-        flags: '--status <statuses>',
-        description:
-          'Custom avatars only: comma-separated success,generating,failure.',
+        description: 'Avatar collection.',
+        choices: ['completed', 'public'],
+        default: 'completed',
       },
     ],
     run: async (_, v, c) =>
-      c.workflows.usesAppEnvironment
-        ? str(v, 'type') === 'public'
+      str(v, 'type') === 'public'
+        ? c.workflows.usesAppEnvironment
           ? c.workflows.listPublicAvatars(pageOptions(v))
-          : c.workflows.listCustomAvatars(pageOptions(v))
-        : c.studio.listAvatars({ ...pageOptions(v), type: str(v, 'type') }),
+          : c.studio.listPublicAvatars(pageOptions(v))
+        : c.workflows.listCompletedAvatars(pageOptions(v)),
   },
   {
     path: 'videos create',
@@ -540,7 +533,10 @@ export const definitions: Definition[] = [
         example: `spatius ${prefix} list --status processing`,
         flags: [...pages, status],
         run: async (_: string[], v: Values, c: Context) =>
-          c.workflows.listJobs(kind, pageOptions(v)),
+          c.workflows.listJobs(kind, {
+            ...pageOptions(v),
+            statuses: str(v, 'status')?.split(','),
+          }),
       },
       {
         path: `${prefix} wait`,

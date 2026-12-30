@@ -3,7 +3,7 @@
 > [!NOTE]
 > This project is still in beta.
 
-Manage Studio apps and API keys, browse public/custom avatars, and create avatars
+Manage Studio apps and API keys, browse public and completed avatars, and create avatars
 and videos from a coding agent or terminal.
 
 Requires Node.js 22+ and a Spatius account. Use existing App credentials or run
@@ -33,7 +33,7 @@ spatius setup
 ```
 
 For App automation, inject `SPATIUS_APP_ID` and `SPATIUS_API_KEY` together through
-your secret manager. Credits, subscription, and public/custom-avatar queries, URL-based avatar/video
+your secret manager. Credits, subscription, and public and completed avatar queries, URL-based avatar/video
 creation, details, jobs, downloads, and session-token issuance then need no Studio
 login or setup. Partial or empty credentials fail without falling back to saved
 credentials. Local uploads and app/key management

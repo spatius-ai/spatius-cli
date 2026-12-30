@@ -1,6 +1,6 @@
 ---
 name: spatius-avatar
-description: List public and custom Spatius avatars, create avatars from portrait images, and poll avatar creation jobs with Spatius CLI. Use for avatar discovery through Studio or App environment credentials, creation, and recovery, including preparing local image inputs.
+description: Lists public and completed Spatius avatars, creates avatars from portrait images, and polls avatar creation jobs with Spatius CLI. Use for avatar discovery through Studio or App environment credentials, creation, and recovery, including preparing local image inputs.
 license: MIT
 metadata:
   version: '0.1.0-beta.0'
@@ -8,47 +8,30 @@ metadata:
 
 # Create a Spatius avatar
 
-For public/custom discovery, a complete `SPATIUS_APP_ID` + `SPATIUS_API_KEY` environment
-pair calls Console's `/v1/open/public-avatars` or `/v1/open/custom-avatars` without Studio login or setup.
-Have a secret manager inject the pair; never ask for its values in chat. Without
-either variable, both collections retain Studio login. Choose a collection explicitly:
+Use `avatars list` for completed account avatars, `--type public` for the public
+catalogue, and `avatars jobs list` for creation status. The avatar list does not
+accept `--type custom` or `--status`. It returns no pending applications or status counts.
 
 ```sh
+spatius avatars list --page-size 20
 spatius avatars list --type public --page-size 20
-spatius avatars list --type custom --status success,generating --page-size 20
+spatius avatars jobs list --status queued,processing,failed
 ```
 
-`avatars list` defaults to the complete `custom` collection,
-including completed avatars and pending/failed creation applications. App mode
-also includes Open jobs before an application exists. Resources belong to the
-App owner's account, including Studio-created avatars; different Apps of that
-account share the visible collection. Results
-contain `type`, `avatars`, `pagination.nextPageToken`, and custom status `counts`
-when available. Custom counts are global account-visible totals, not the filtered
-page size. Preserve stages, failure details, model and any progress returned;
-missing progress does not mean 0% and must not be invented. Request the next page with `--page-token`, retaining
-the collection, page size, and filters. Custom status filters accept
-`success`, `generating`, and `failure`; omit the filter for all statuses.
-Public lists reject `--status` and default to the `prism` model. App-mode results
-keep the same output shape and omit `totalCount`. Start from the first page when
-switching between Studio and App modes; their tokens are not interchangeable.
-Custom App tokens are also distinct from completed-avatar and job-list tokens.
-Pagination is live, not a snapshot: additions, deletion and status changes can
-move entries across pages. Restart when filters change and refresh from the first
-page after changes; never use these tokens as durable sync cursors.
+With `SPATIUS_APP_ID` and `SPATIUS_API_KEY` injected by a secret manager, both
+collections use Console without Studio login or setup. Never ask for secrets in chat.
+Without either variable, completed avatars require saved App credentials from setup;
+public avatars require Studio login only. Pass `pagination.nextPageToken` unchanged
+with `--page-token` and keep the same page size. Restart from page one when switching
+collections, filters, or authentication modes. Keep job and avatar tokens separate.
 An empty page is valid; follow its next token when present. App mode rejects
 partial/empty credentials before requests and never falls back on failure.
 On App 401, verify the environment pair and Console region; do not log in or run
 setup to repair it. On 404, verify `SPATIUS_CONSOLE_URL` and that its Console provides the endpoint.
 On Studio 401, log in; on 403, check permission rather than repeatedly retrying.
-A failed application is not a reason to create
-another avatar automatically.
-
-Public items use `id` as the avatar ID. Custom items distinguish the display
-`id`, renderable `avatarId`, creation `applyId`, and optional `jobId`; do not pass a pending
-application's `id` or `applyId` to a video request. Use a successful custom item's
-`avatarId` once available. Display `id` can change over the lifecycle; keep the
-creation's `jobId` and use `avatars jobs get/wait` to track it. Listing does not grant render permission.
+Never create another avatar automatically after a failed job. Use a listed avatar's
+`id` or a successful job's `avatarId` for rendering, never the job ID. Listing does
+not grant render permission.
 `avatars get`, avatar creation/jobs, and video workflows use Open APIs and require
 service access. With the App environment pair, they need no Studio login/setup
 for URL inputs, details, jobs, waits, or resume. Local files still require Studio
